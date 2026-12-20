@@ -1,12 +1,12 @@
-// Shared confirmation dialog, toast (with optional undo action), and sheet scroll lock.
+// Shared confirmation dialog, toast (with optional undo action), opaque full-screen sub-view, and bottom sheet.
 import { iconSvg } from '../icons.js';
 import { formatCents } from '../money.js';
 import { resolveCategoryDisplay } from '../categories.js';
 
 let activeOverlayCount = 0;
 let transitioningCount = 0;
-let savedScrollY = 0;
 const overlayIdleListeners = new Set();
+const beforeOpaqueCloseListeners = new Set();
 
 export function isOverlayOpen() {
   return activeOverlayCount > 0;
@@ -19,6 +19,21 @@ export function isOverlayTransitioning() {
 export function onOverlayIdle(fn) {
   overlayIdleListeners.add(fn);
   return () => overlayIdleListeners.delete(fn);
+}
+
+export function onBeforeOpaqueClose(fn) {
+  beforeOpaqueCloseListeners.add(fn);
+  return () => beforeOpaqueCloseListeners.delete(fn);
+}
+
+function notifyBeforeOpaqueClose() {
+  for (const fn of beforeOpaqueCloseListeners) {
+    try {
+      fn();
+    } catch {
+      // ignore
+    }
+  }
 }
 
 function notifyIdleIfReady() {
@@ -42,23 +57,13 @@ function endOverlayTransition() {
   notifyIdleIfReady();
 }
 
-export function lockBodyScroll() {
-  if (activeOverlayCount === 0) {
-    savedScrollY = window.scrollY || 0;
-  }
+function registerOverlayOpen() {
   activeOverlayCount++;
 }
 
-export function unlockBodyScroll() {
+function registerOverlayClose() {
   activeOverlayCount = Math.max(0, activeOverlayCount - 1);
-  if (activeOverlayCount === 0) {
-    // Reset any micro scroll drift (e.g. after iOS virtual keyboard dismissal)
-    // without toggling html/body overflow (which triggers WebKit layer rebuild & divider flicker)
-    if (window.scrollY !== savedScrollY) {
-      window.scrollTo({ top: savedScrollY, left: 0, behavior: 'instant' });
-    }
-    notifyIdleIfReady();
-  }
+  notifyIdleIfReady();
 }
 
 function findScrollableAncestor(target, boundary, axis) {
@@ -204,8 +209,11 @@ export function showToast(message, opts = {}) {
     el.appendChild(btn);
   }
   host.appendChild(el);
-  void el.offsetHeight;
-  requestAnimationFrame(() => el.classList.add('show'));
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (el.isConnected) el.classList.add('show');
+    });
+  });
   toastTimer = setTimeout(() => {
     el.classList.remove('show');
     toastCleanupTimer = setTimeout(() => {
@@ -228,7 +236,7 @@ export function confirmDialog({
   destructive = true,
 } = {}) {
   return new Promise((resolve) => {
-    lockBodyScroll();
+    registerOverlayOpen();
     beginOverlayTransition();
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
@@ -245,9 +253,10 @@ export function confirmDialog({
       </div>
     `;
     document.body.appendChild(overlay);
-    void overlay.offsetHeight;
     requestAnimationFrame(() => {
-      if (!closed && overlay.isConnected) overlay.classList.add('show');
+      requestAnimationFrame(() => {
+        if (!closed && overlay.isConnected) overlay.classList.add('show');
+      });
     });
     let openDone = false;
     const markOpenDone = () => {
@@ -264,7 +273,7 @@ export function confirmDialog({
       if (cleaned) return;
       cleaned = true;
       overlay.remove();
-      unlockBodyScroll();
+      registerOverlayClose();
       endOverlayTransition();
       resolve(val);
     };
@@ -315,9 +324,91 @@ export function buildBillSummaryHtml(bill, categories) {
   `;
 }
 
+/** Open a pure-opaque full-screen sub-view that covers safe-area-inset-top seamlessly. */
+export function openSubView({ title = '', headerRight = '', className = '', onClose } = {}) {
+  registerOverlayOpen();
+  beginOverlayTransition();
+  const overlay = document.createElement('div');
+  overlay.className = `subview ${className}`;
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.innerHTML = `
+    <div class="subview-frame">
+      <header class="subview-header">
+        <button type="button" class="icon-btn" data-close aria-label="返回">${iconSvg('chevronLeft', 22)}</button>
+        <h2 class="subview-title">${escHtml(title)}</h2>
+        <div class="subview-header-right">${headerRight}</div>
+      </header>
+      <div class="subview-body"></div>
+      <div class="subview-footer"></div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (!closed && overlay.isConnected) overlay.classList.add('show');
+    });
+  });
+
+  let openDone = false;
+  const markOpenDone = () => {
+    if (openDone) return;
+    openDone = true;
+    endOverlayTransition();
+  };
+  const openTimer = setTimeout(markOpenDone, 240);
+
+  let closed = false;
+  let cleaned = false;
+  const finish = () => {
+    if (cleaned) return;
+    cleaned = true;
+    overlay.remove();
+    registerOverlayClose();
+    endOverlayTransition();
+    if (onClose) onClose();
+  };
+
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(openTimer);
+    beginOverlayTransition();
+    markOpenDone();
+    if (overlay.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
+    // Flush deferred underlying view renders while subview is still 100% opaque
+    if (activeOverlayCount === 1) {
+      notifyBeforeOpaqueClose();
+    }
+    overlay.classList.add('closing');
+    overlay.classList.remove('show');
+    const onEnd = (e) => {
+      if (e.target === overlay && e.propertyName === 'opacity') {
+        overlay.removeEventListener('transitionend', onEnd);
+        finish();
+      }
+    };
+    overlay.addEventListener('transitionend', onEnd);
+    setTimeout(finish, 260);
+  };
+
+  overlay.querySelector('[data-close]').addEventListener('click', close);
+
+  return {
+    overlay,
+    frame: overlay.querySelector('.subview-frame'),
+    body: overlay.querySelector('.subview-body'),
+    footer: overlay.querySelector('.subview-footer'),
+    headerRightEl: overlay.querySelector('.subview-header-right'),
+    close,
+  };
+}
+
 /** Open a bottom sheet container and return { overlay, panel, body, headerRightEl, close } */
 export function openSheet({ title = '', headerRight = '', className = '', onClose } = {}) {
-  lockBodyScroll();
+  registerOverlayOpen();
   beginOverlayTransition();
   const overlay = document.createElement('div');
   overlay.className = `sheet-overlay ${className}`;
@@ -334,9 +425,10 @@ export function openSheet({ title = '', headerRight = '', className = '', onClos
     </div>
   `;
   document.body.appendChild(overlay);
-  void overlay.offsetHeight;
   requestAnimationFrame(() => {
-    if (!closed && overlay.isConnected) overlay.classList.add('show');
+    requestAnimationFrame(() => {
+      if (!closed && overlay.isConnected) overlay.classList.add('show');
+    });
   });
   let openDone = false;
   const markOpenDone = () => {
@@ -353,7 +445,7 @@ export function openSheet({ title = '', headerRight = '', className = '', onClos
     if (cleaned) return;
     cleaned = true;
     overlay.remove();
-    unlockBodyScroll();
+    registerOverlayClose();
     endOverlayTransition();
     if (onClose) onClose();
   };

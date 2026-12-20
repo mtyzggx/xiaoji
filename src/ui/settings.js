@@ -1,4 +1,4 @@
-// Settings view and management sheets: Theme, Categories + 116-icon picker,
+// Settings view and management sub-views: Theme, Categories + 141-icon picker,
 // Recurring Rules, Budgets, Cross-platform Import/Export, GitHub Sync,
 // 30-day Trash, Clear Data, Version + Check Update.
 import { iconSvg, ICON_GROUPS, searchIcons } from '../icons.js';
@@ -27,7 +27,7 @@ import {
   TRASH_RETENTION_DAYS,
 } from '../store.js';
 import { syncNow, getSyncStatus } from '../sync.js';
-import { openSheet, confirmDialog, showToast, escHtml, buildBillSummaryHtml, isOverlayTransitioning } from './confirm.js';
+import { openSubView, confirmDialog, showToast, escHtml, buildBillSummaryHtml, isOverlayTransitioning } from './confirm.js';
 
 export function renderSettings(container, state, actions) {
   const version = self.XJ_VERSION || '1.0.0';
@@ -141,6 +141,7 @@ export function renderSettings(container, state, actions) {
   container.querySelector('[data-open="trash"]').addEventListener('click', guarded(openTrashSheet));
 
   container.querySelector('[data-clear-all]').addEventListener('click', async () => {
+    if (isOverlayTransitioning()) return;
     const ok = await confirmDialog({
       title: '清空所有本地数据？',
       message: '清空前会自动在本地保留一份临时快照，但仍建议先导出 JSON 备份。此操作不会删除云端仓库文件。',
@@ -152,20 +153,31 @@ export function renderSettings(container, state, actions) {
   });
 
   container.querySelector('[data-check-update]').addEventListener('click', async () => {
-    showToast('正在清理缓存并加载最新版本...', { duration: 3000 });
+    if (!navigator.onLine) {
+      showToast('当前离线，请联网后再检查更新', { tone: 'warn' });
+      return;
+    }
+    showToast('正在检查并拉取最新版本...', { duration: 3000 });
     try {
+      const probe = await fetch(`./src/version.js?t=${Date.now()}`, { cache: 'no-store' });
+      if (!probe.ok) {
+        throw new Error(`HTTP ${probe.status}`);
+      }
       if ('caches' in window) {
         const names = await caches.keys();
         await Promise.all(names.map((n) => caches.delete(n)));
       }
       if ('serviceWorker' in navigator) {
         const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map((r) => r.update().catch(() => r.unregister())));
+        await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
       }
     } catch {
-      // ignore
+      showToast('无法连接更新源，已保留本地缓存', { tone: 'error' });
+      return;
     }
-    setTimeout(() => window.location.reload(), 450);
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('_u', String(Date.now()));
+    setTimeout(() => window.location.replace(nextUrl.toString()), 300);
   });
 }
 
@@ -175,7 +187,7 @@ export function renderSettings(container, state, actions) {
 export function openSyncSheet() {
   const cfg = getSyncConfig();
   const st = getSyncStatus();
-  const sheet = openSheet({ title: '云端同步 (GitHub)' });
+  const sheet = openSubView({ title: '云端同步 (GitHub)' });
 
   function render() {
     const state = getState();
@@ -238,7 +250,7 @@ export function openSyncSheet() {
 // 2. Budget Sheet
 // =========================
 export function openBudgetSheet() {
-  const sheet = openSheet({ title: '预算管理' });
+  const sheet = openSubView({ title: '预算管理' });
   const monthKey = toMonthKey(todayYMD());
 
   function render() {
@@ -339,7 +351,7 @@ export function openBudgetSheet() {
 // 3. Recurring Rules Sheet
 // =========================
 export function openRulesSheet() {
-  const sheet = openSheet({
+  const sheet = openSubView({
     title: '定期账单',
     headerRight: `<button type="button" class="icon-btn" data-add-rule aria-label="新增">${iconSvg('plus', 20)}</button>`,
   });
@@ -440,7 +452,7 @@ export function openRulesSheet() {
 
 function openRuleEditor(existing, onDone) {
   const state = getState();
-  const sheet = openSheet({ title: existing ? '编辑定期账单' : '新增定期账单' });
+  const sheet = openSubView({ title: existing ? '编辑定期账单' : '新增定期账单' });
   const catOptions = (type) =>
     getTopCategories(state.categories, type)
       .map((top) => {
@@ -551,11 +563,11 @@ function openRuleEditor(existing, onDone) {
 }
 
 // =========================
-// 4. Two-level Categories + 116-icon picker
+// 4. Two-level Categories + 141-icon picker
 // =========================
 function openCategoriesSheet() {
   let type = 'expense';
-  const sheet = openSheet({
+  const sheet = openSubView({
     title: '分类管理',
     headerRight: `<button type="button" class="icon-btn" data-add-cat aria-label="新增一级分类">${iconSvg('plus', 20)}</button>`,
   });
@@ -680,7 +692,7 @@ function openCategoryEditor(type, existing, parentId, onDone) {
   let color = existing?.color || CATEGORY_COLORS[0];
   let selGroup = '全部';
   let query = '';
-  const sheet = openSheet({ title: existing ? '编辑分类' : parentId ? '新建二级分类' : '新建一级分类' });
+  const sheet = openSubView({ title: existing ? '编辑分类' : parentId ? '新建二级分类' : '新建一级分类' });
 
   function render() {
     const prevGridScroll = sheet.body.querySelector('.icon-grid')?.scrollTop || 0;
@@ -786,13 +798,14 @@ function openCategoryEditor(type, existing, parentId, onDone) {
 // 5. Import Sheet
 // =========================
 function openImportSheet() {
-  const sheet = openSheet({ title: '导入账单' });
+  const sheet = openSubView({ title: '导入账单' });
   let parsed = null;
   let lastBatchId = null;
 
   function render() {
     const state = getState();
     if (!parsed) {
+      sheet.footer.innerHTML = '';
       sheet.body.innerHTML = `
         <div class="info-box">
           ${iconSvg('info', 15)}
@@ -874,7 +887,9 @@ function openImportSheet() {
           )
           .join('')}
       </div>
-      <div class="btn-row sticky-bottom">
+    `;
+    sheet.footer.innerHTML = `
+      <div class="btn-row">
         <button type="button" class="btn btn-soft" data-reset>重新选择</button>
         <button type="button" class="btn btn-primary" data-do-import>确认导入 ${selCount} 笔</button>
       </div>
@@ -893,11 +908,11 @@ function openImportSheet() {
         if (it) it.categoryId = sel.value;
       })
     );
-    sheet.body.querySelector('[data-reset]').addEventListener('click', () => {
+    sheet.footer.querySelector('[data-reset]').addEventListener('click', () => {
       parsed = null;
       render();
     });
-    sheet.body.querySelector('[data-do-import]').addEventListener('click', () => {
+    sheet.footer.querySelector('[data-do-import]').addEventListener('click', () => {
       const toAdd = parsed.items.filter((i) => i.selected);
       if (!toAdd.length) return showToast('请至少勾选一笔', { tone: 'warn' });
       lastBatchId = uid('batch');
@@ -938,7 +953,7 @@ function openImportSheet() {
 // 6. Export Sheet
 // =========================
 function openExportSheet() {
-  const sheet = openSheet({ title: '导出与备份' });
+  const sheet = openSubView({ title: '导出与备份' });
   let fromDate = '';
   let toDate = '';
   sheet.body.innerHTML = `
@@ -998,7 +1013,7 @@ function openExportSheet() {
 // 7. Trash (30-day) Sheet
 // =========================
 function openTrashSheet() {
-  const sheet = openSheet({ title: `最近删除（保留 ${TRASH_RETENTION_DAYS} 天）` });
+  const sheet = openSubView({ title: `最近删除（保留 ${TRASH_RETENTION_DAYS} 天）` });
 
   function render() {
     const state = getState();

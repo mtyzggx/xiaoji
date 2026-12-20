@@ -67,21 +67,26 @@ html[data-theme="dark"] {
 html {
   margin: 0;
   padding: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
   background-color: var(--bg);
-  overscroll-behavior-y: none;
+  overscroll-behavior: none;
 }
 
 body {
   margin: 0;
   padding: 0;
-  min-height: 100dvh;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
   background-color: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   font-size: 15px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
-  overflow-x: clip;
+  overscroll-behavior: none;
 }
 
 button, input, select, textarea {
@@ -102,13 +107,29 @@ button {
   font-feature-settings: "tnum" 1;
 }
 
-/* App Shell — unified background extending seamlessly through top safe area */
+/* App Root & Scroll Shell — fixed 100dvh container with independent inner scroller */
+.app-root {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg);
+  overflow: hidden;
+}
+
 .app-shell {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
   max-width: 520px;
   margin: 0 auto;
-  min-height: 100dvh;
   background-color: var(--bg);
-  padding: calc(var(--safe-t) + 14px) 16px calc(var(--safe-b) + 92px);
+  overflow-y: auto;
+  overflow-x: clip;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  padding: calc(var(--safe-t) + 14px) 16px 28px;
 }
 
 /* Header */
@@ -638,31 +659,31 @@ button {
 }
 .rank-child { display: flex; justify-content: space-between; }
 
-/* Settings menu — solid pre-blended inset hairlines prevent WebKit subpixel flash */
+/* Settings menu — hairline-free soft spacing & gentle pressed states */
 .menu-card {
-  padding: 4px 16px;
-  isolation: isolate;
+  background: var(--surface);
+  border: none;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 8px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .menu-row {
-  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 52px;
+  min-height: 48px;
+  padding: 0 10px;
+  border-radius: 13px;
   text-align: left;
   background: transparent;
+  transition: background-color 0.14s ease;
 }
-.menu-row:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  left: 34px;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  background: var(--divider);
-  pointer-events: none;
-}
+.menu-row:not(.static):active { background-color: var(--surface-2); }
 .menu-row.static { cursor: default; }
 .menu-ico { width: 22px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-2); }
 .menu-label { flex: 1; font-size: 14.5px; font-weight: 500; }
@@ -683,10 +704,11 @@ button {
   align-items: center;
   gap: 4px;
   font-size: 12px;
-  color: var(--text-3);
-  padding: 4px 10px;
+  color: var(--text-2);
+  padding: 5px 11px;
   border-radius: 999px;
-  border: 1px solid var(--divider-strong);
+  background: var(--surface-2);
+  border: none;
 }
 
 /* Empty states */
@@ -703,26 +725,28 @@ button {
 .empty-text { font-size: 13.5px; color: var(--text-3); }
 .empty-inline { font-size: 13px; color: var(--text-3); padding: 10px 0; text-align: center; }
 
-/* Bottom Tab Bar — opaque surface with stable GPU layer avoids iOS backdrop-filter border flash */
+/* Bottom Tab Bar — flex child of fixed root shell, pure opaque surface without top hairline */
 .tab-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  margin: 0 auto;
-  bottom: 0;
+  position: relative;
+  flex-shrink: 0;
   width: 100%;
   max-width: 520px;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-around;
   padding: 8px 10px calc(var(--safe-b) + 8px);
   background: var(--surface);
-  box-shadow: 0 -1px 0 var(--divider), 0 -4px 16px rgba(36, 42, 38, 0.03);
+  box-shadow: 0 -4px 18px rgba(36, 42, 38, 0.035);
   z-index: 40;
-  isolation: isolate;
 }
 html[data-theme="dark"] .tab-bar {
-  box-shadow: 0 -1px 0 var(--divider), 0 -4px 18px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.22);
+}
+@media (min-width: 521px) {
+  .tab-bar {
+    border-radius: 20px 20px 0 0;
+  }
 }
 .tab-item {
   display: flex;
@@ -736,6 +760,8 @@ html[data-theme="dark"] .tab-bar {
 }
 .tab-item.active { color: var(--accent); }
 .tab-fab {
+  position: relative;
+  z-index: 41;
   width: 48px;
   height: 48px;
   border-radius: 17px;
@@ -750,7 +776,65 @@ html[data-theme="dark"] .tab-bar {
 }
 .tab-fab:active { transform: scale(0.94); }
 
-/* Bottom Sheets — decoupled backdrop opacity & opaque GPU-stabilized panel eliminate divider bleed/flash */
+/* Full-screen opaque sub-view (covers safe-area-inset-top seamlessly with zero hairlines) */
+.subview {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background-color: var(--bg);
+  display: flex;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  overscroll-behavior: contain;
+}
+.subview.show { opacity: 1; }
+.subview.closing { pointer-events: none; }
+.subview-frame {
+  width: 100%;
+  max-width: 520px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg);
+}
+.subview-header {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  padding: calc(var(--safe-t) + 10px) 12px 10px;
+  background-color: var(--bg);
+  flex-shrink: 0;
+}
+.subview-title {
+  margin: 0;
+  text-align: center;
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.subview-header-right {
+  display: flex;
+  justify-content: flex-end;
+}
+.subview-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: clip;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  padding: 6px 16px calc(var(--safe-b) + 24px);
+  background-color: var(--bg);
+}
+.subview-footer {
+  flex-shrink: 0;
+  padding: 10px 16px calc(var(--safe-b) + 12px);
+  background-color: var(--bg);
+}
+.subview-footer:empty { display: none; }
+
+/* Bottom Sheets — soft translucent backdrop & solid surface panel */
 .sheet-overlay {
   position: fixed;
   inset: 0;
@@ -758,8 +842,6 @@ html[data-theme="dark"] .tab-bar {
   align-items: flex-end;
   justify-content: center;
   z-index: 100;
-  isolation: isolate;
-  contain: layout style;
   overscroll-behavior: contain;
   touch-action: none;
 }
@@ -770,7 +852,6 @@ html[data-theme="dark"] .tab-bar {
   background: rgba(20, 24, 22, 0.32);
   opacity: 0;
   transition: opacity 0.24s ease;
-  backface-visibility: hidden;
 }
 html[data-theme="dark"] .sheet-backdrop {
   background: rgba(0, 0, 0, 0.54);
@@ -787,14 +868,13 @@ html[data-theme="dark"] .sheet-backdrop {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transform: translate3d(0, 100%, 0);
+  transform: translateY(100%);
   transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
   padding-bottom: var(--safe-b);
   border: none;
   box-shadow: var(--shadow-lg);
-  backface-visibility: hidden;
 }
-.sheet-overlay.show .sheet-panel { transform: translate3d(0, 0, 0); }
+.sheet-overlay.show .sheet-panel { transform: translateY(0); }
 .sheet-grabber {
   width: 36px;
   height: 4px;
@@ -899,8 +979,7 @@ html[data-theme="dark"] .sheet-backdrop {
 
 .add-dock {
   margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px solid var(--divider);
+  padding-top: 10px;
 }
 .add-amount-box {
   display: flex;
@@ -1002,14 +1081,14 @@ html[data-theme="dark"] .sheet-backdrop {
 }
 .kp-save:active { background: var(--accent-press); }
 
-/* Forms inside settings sheets */
+/* Forms inside settings sub-views */
 .form-stack { display: flex; flex-direction: column; gap: 12px; }
 .field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--text-2); }
 .field input, .field select {
   height: 42px;
   border-radius: 12px;
   border: 1px solid var(--divider-strong);
-  background: var(--surface-2);
+  background: var(--surface);
   padding: 0 12px;
   font-size: 14px;
   color: var(--text);
@@ -1043,14 +1122,16 @@ html[data-theme="dark"] .sheet-backdrop {
 .bud-summary-card {
   padding: 12px;
   border-radius: 14px;
-  background: var(--surface-2);
+  background: var(--surface);
+  box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 .cat-budget-list { display: flex; flex-direction: column; gap: 8px; }
 .cb-group {
-  background: var(--surface-2);
+  background: var(--surface);
+  box-shadow: var(--shadow);
   border-radius: 14px;
   padding: 10px 12px;
   display: flex;
@@ -1066,7 +1147,7 @@ html[data-theme="dark"] .sheet-backdrop {
   height: 34px;
   border-radius: 9px;
   border: 1px solid var(--divider-strong);
-  background: var(--surface);
+  background: var(--surface-2);
   padding: 0 8px;
   text-align: right;
   font-size: 13px;
@@ -1077,7 +1158,8 @@ html[data-theme="dark"] .sheet-backdrop {
 .rule-card, .trash-card {
   border-radius: 16px;
   padding: 12px;
-  background: var(--surface-2);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 .rule-card.paused { opacity: 0.65; }
 .rule-top { display: flex; align-items: center; gap: 10px; }
@@ -1086,12 +1168,12 @@ html[data-theme="dark"] .sheet-backdrop {
 .rule-amt { font-size: 15px; font-weight: 600; }
 .rule-actions { display: flex; gap: 8px; margin-top: 10px; justify-content: flex-end; }
 .rule-card .btn-soft,
-.trash-card .btn-soft { background: var(--surface); }
+.trash-card .btn-soft { background: var(--surface-2); }
 
 /* Category manager & icon picker */
 .cat-mgr-list { display: flex; flex-direction: column; gap: 8px; }
-.cat-mgr-group { background: var(--surface-2); border-radius: 14px; padding: 10px 12px; }
-.cat-mgr-group .icon-btn:active { background: var(--surface-3); }
+.cat-mgr-group { background: var(--surface); box-shadow: var(--shadow); border-radius: 14px; padding: 10px 12px; }
+.cat-mgr-group .icon-btn:active { background: var(--surface-2); }
 .cat-mgr-group.archived { opacity: 0.55; }
 .cat-mgr-row { display: flex; align-items: center; gap: 8px; }
 .cat-mgr-name { flex: 1; font-size: 14px; font-weight: 500; }
@@ -1104,7 +1186,7 @@ html[data-theme="dark"] .sheet-backdrop {
   height: 44px;
   border-radius: 12px;
   border: 1px solid var(--divider-strong);
-  background: var(--surface-2);
+  background: var(--surface);
   padding: 0 12px;
   font-size: 15px;
   font-weight: 500;
@@ -1121,7 +1203,7 @@ html[data-theme="dark"] .sheet-backdrop {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--surface-2);
+  background: var(--surface);
   border-radius: 11px;
   padding: 0 10px;
   height: 36px;
@@ -1140,7 +1222,7 @@ html[data-theme="dark"] .sheet-backdrop {
 .icon-pick {
   aspect-ratio: 1;
   border-radius: 12px;
-  background: var(--surface-2);
+  background: var(--surface);
   border: 1.5px solid transparent;
   display: flex;
   align-items: center;
@@ -1150,6 +1232,7 @@ html[data-theme="dark"] .sheet-backdrop {
 
 /* Import & Export */
 .drop-zone {
+  background: var(--surface);
   border: 1.5px dashed var(--divider-strong);
   border-radius: 18px;
   padding: 36px 16px;
@@ -1170,7 +1253,8 @@ html[data-theme="dark"] .sheet-backdrop {
   gap: 8px;
   padding: 10px;
   border-radius: 12px;
-  background: var(--surface-2);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 .imp-row.muted { opacity: 0.55; }
 .imp-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -1180,15 +1264,9 @@ html[data-theme="dark"] .sheet-backdrop {
   height: 30px;
   border-radius: 8px;
   border: 1px solid var(--divider-strong);
-  background: var(--surface);
+  background: var(--surface-2);
   font-size: 12px;
   padding: 0 6px;
-}
-.sticky-bottom {
-  position: sticky;
-  bottom: 0;
-  background: var(--surface);
-  padding-top: 8px;
 }
 .exp-btn {
   display: flex;
@@ -1196,14 +1274,15 @@ html[data-theme="dark"] .sheet-backdrop {
   gap: 10px;
   padding: 13px 14px;
   border-radius: 14px;
-  background: var(--surface-2);
+  background: var(--surface);
+  box-shadow: var(--shadow);
   font-size: 13.5px;
   font-weight: 500;
   text-align: left;
 }
-.exp-btn.primary { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.exp-btn.primary { background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: none; }
 
-/* Confirm Modal — decoupled backdrop & card layers prevent underlying divider bleed/flash */
+/* Confirm Modal — soft translucent backdrop & solid surface card */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -1212,8 +1291,6 @@ html[data-theme="dark"] .sheet-backdrop {
   justify-content: center;
   padding: 20px;
   z-index: 200;
-  isolation: isolate;
-  contain: layout style;
   overscroll-behavior: contain;
   touch-action: none;
 }
@@ -1224,7 +1301,6 @@ html[data-theme="dark"] .sheet-backdrop {
   background: rgba(18, 22, 20, 0.42);
   opacity: 0;
   transition: opacity 0.18s ease;
-  backface-visibility: hidden;
 }
 html[data-theme="dark"] .modal-backdrop {
   background: rgba(0, 0, 0, 0.62);
@@ -1240,13 +1316,12 @@ html[data-theme="dark"] .modal-backdrop {
   padding: 20px;
   box-shadow: var(--shadow-lg);
   opacity: 0;
-  transform: translate3d(0, 8px, 0) scale(0.96);
+  transform: translateY(8px) scale(0.96);
   transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-  backface-visibility: hidden;
 }
 .modal-overlay.show .modal-card {
   opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
+  transform: translateY(0) scale(1);
 }
 .modal-title { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
 .modal-desc { font-size: 13.5px; color: var(--text-2); line-height: 1.5; margin-bottom: 12px; }
@@ -1291,12 +1366,11 @@ html[data-theme="dark"] .modal-backdrop {
   box-shadow: var(--shadow-lg);
   pointer-events: auto;
   opacity: 0;
-  transform: translate3d(0, -10px, 0);
+  transform: translateY(-10px);
   transition: opacity 0.2s ease, transform 0.2s ease;
-  backface-visibility: hidden;
 }
 html[data-theme="dark"] .toast { background: #333C36; color: #ECEEEB; }
-.toast.show { opacity: 1; transform: translate3d(0, 0, 0); }
+.toast.show { opacity: 1; transform: translateY(0); }
 .toast-warn { background: #B86D3A; color: #fff; }
 .toast-error { background: #B85B59; color: #fff; }
 .toast-msg { display: inline-flex; align-items: center; gap: 6px; }

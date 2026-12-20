@@ -8,7 +8,7 @@ import { renderBillsView } from './ui/bills.js';
 import { renderStats } from './ui/stats.js';
 import { renderSettings, openSyncSheet, openBudgetSheet, openRulesSheet } from './ui/settings.js';
 import { openAddSheet } from './ui/add-sheet.js';
-import { showToast, isOverlayOpen, isOverlayTransitioning, onOverlayIdle } from './ui/confirm.js';
+import { showToast, isOverlayOpen, isOverlayTransitioning, onBeforeOpaqueClose, onOverlayIdle } from './ui/confirm.js';
 
 let currentTab = 'home';
 
@@ -67,7 +67,8 @@ function renderNav() {
 
 function switchTab(tab) {
   currentTab = tab;
-  window.scrollTo({ top: 0, behavior: 'instant' });
+  const main = document.getElementById('app-main');
+  if (main) main.scrollTop = 0;
   renderNav();
   renderCurrentView();
 }
@@ -98,7 +99,7 @@ function registerSW() {
   if (!('serviceWorker' in navigator)) return;
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('./sw.js', { scope: './' })
+      .register('./sw.js', { scope: './', updateViaCache: 'none' })
       .then((reg) => {
         reg.addEventListener('updatefound', () => {
           const nw = reg.installing;
@@ -124,6 +125,18 @@ function registerSW() {
 }
 
 function boot() {
+  // Strip cache-busting query param added by manual update check
+  if (window.location.search.includes('_u=')) {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('_u');
+      const cleanSearch = url.searchParams.toString();
+      window.history.replaceState(null, '', url.pathname + (cleanSearch ? `?${cleanSearch}` : '') + url.hash);
+    } catch {
+      // ignore
+    }
+  }
+
   loadState();
   applyTheme();
 
@@ -155,6 +168,13 @@ function boot() {
     pendingViewRender = false;
     renderCurrentView();
   };
+
+  onBeforeOpaqueClose(() => {
+    if (pendingViewRender) {
+      pendingViewRender = false;
+      renderCurrentView();
+    }
+  });
 
   onOverlayIdle(() => {
     if (pendingViewRender) {

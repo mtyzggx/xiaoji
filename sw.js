@@ -36,7 +36,11 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL))
+      .then((cache) =>
+        Promise.all(
+          APP_SHELL.map((url) => cache.add(new Request(url, { cache: 'reload' })))
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -76,8 +80,8 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then((cached) => {
       if (cached) {
-        // Stale-while-revalidate for JS/CSS/HTML in background
-        fetch(req)
+        // Stale-while-revalidate for JS/CSS/HTML in background (bypass HTTP cache)
+        fetch(req, { cache: 'no-cache' })
           .then((resp) => {
             if (resp && resp.ok && resp.type === 'basic') {
               caches.open(CACHE_NAME).then((c) => c.put(req, resp.clone()));

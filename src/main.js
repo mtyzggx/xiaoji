@@ -1,0 +1,160 @@
+// App bootstrap: strictly Local-First zero-blocking boot, recurring catch-up,
+// theme management (dynamic theme-color), SW registration, and delayed background sync.
+import { loadState, getState, subscribe, setOnDirtyCallback, runRecurringCatchUp } from './store.js';
+import { syncNow, getSyncStatus, onSyncStatus, isSyncConfigured } from './sync.js';
+import { iconSvg } from './icons.js';
+import { renderHome } from './ui/home.js';
+import { renderBillsView } from './ui/bills.js';
+import { renderStats } from './ui/stats.js';
+import { renderSettings, openSyncSheet, openBudgetSheet, openRulesSheet } from './ui/settings.js';
+import { openAddSheet } from './ui/add-sheet.js';
+import { showToast } from './ui/confirm.js';
+
+let currentTab = 'home';
+
+function applyTheme(pref) {
+  const mode = pref || getState().settings?.theme || 'system';
+  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const effective = mode === 'system' ? (prefersDark ? 'dark' : 'light') : mode;
+  document.documentElement.setAttribute('data-theme', effective);
+
+  // Dynamic theme-color meta for iOS Safari / standalone status bar
+  const bg = effective === 'dark' ? '#141715' : '#F7F5F0';
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.remove());
+  const meta = document.createElement('meta');
+  meta.name = 'theme-color';
+  meta.content = bg;
+  document.head.appendChild(meta);
+}
+
+function renderNav() {
+  const nav = document.getElementById('tab-bar');
+  if (!nav) return;
+  nav.innerHTML = `
+    <button type="button" class="tab-item ${currentTab === 'home' ? 'active' : ''}" data-tab="home">
+      ${iconSvg('home', 22)}
+      <span>概览</span>
+    </button>
+    <button type="button" class="tab-item ${currentTab === 'bills' ? 'active' : ''}" data-tab="bills">
+      ${iconSvg('receipt', 22)}
+      <span>明细</span>
+    </button>
+    <button type="button" class="tab-fab" data-fab aria-label="记一笔">
+      ${iconSvg('plus', 26)}
+    </button>
+    <button type="button" class="tab-item ${currentTab === 'stats' ? 'active' : ''}" data-tab="stats">
+      ${iconSvg('barChart', 22)}
+      <span>统计</span>
+    </button>
+    <button type="button" class="tab-item ${currentTab === 'settings' ? 'active' : ''}" data-tab="settings">
+      ${iconSvg('settings', 22)}
+      <span>设置</span>
+    </button>
+  `;
+
+  nav.querySelectorAll('[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+  nav.querySelector('[data-fab]').addEventListener('click', () => openAddSheet());
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  renderNav();
+  renderCurrentView();
+}
+
+const actions = {
+  switchTab,
+  openAdd: (presetDate = null) => openAddSheet({ presetDate }),
+  openEdit: (bill) => openAddSheet({ editBill: bill }),
+  openSync: () => openSyncSheet(),
+  openBudget: () => openBudgetSheet(),
+  openRules: () => openRulesSheet(),
+  applyTheme,
+};
+
+function renderCurrentView() {
+  const main = document.getElementById('app-main');
+  if (!main) return;
+  const state = getState();
+  const syncStatus = getSyncStatus();
+
+  if (currentTab === 'home') renderHome(main, state, syncStatus, actions);
+  else if (currentTab === 'bills') renderBillsView(main, state, actions);
+  else if (currentTab === 'stats') renderStats(main, state);
+  else if (currentTab === 'settings') renderSettings(main, state, actions);
+}
+
+function registerSW() {
+  if (!('serviceWorker' in navigator)) return;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('./sw.js', { scope: './' })
+      .then((reg) => {
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+              showToast('发现新版本', {
+                actionLabel: '更新',
+                onAction: () => {
+                  nw.postMessage({ type: 'SKIP_WAITING' });
+                  setTimeout(() => window.location.reload(), 200);
+                },
+                duration: 6000,
+              });
+            }
+          });
+        });
+      })
+      .catch(() => {
+        // SW registration failed (e.g., file:// preview)
+      });
+  });
+}
+
+function boot() {
+  loadState();
+  applyTheme();
+
+  // Listen to OS color scheme changes when set to 'system'
+  if (window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener?.('change', () => {
+      if ((getState().settings?.theme || 'system') === 'system') applyTheme('system');
+    });
+  }
+
+  // Catch up any due recurring bills locally right away
+  const generated = runRecurringCatchUp();
+
+  // First paint immediately from local storage (zero network wait)
+  renderNav();
+  renderCurrentView();
+
+  if (generated.length > 0) {
+    showToast(`已自动补记 ${generated.length} 笔到期定期账单`, { tone: 'ok' });
+  }
+
+  subscribe(() => renderCurrentView());
+  onSyncStatus(() => {
+    if (currentTab === 'home' || currentTab === 'settings') renderCurrentView();
+  });
+
+  // Wire debounced background push after local changes
+  setOnDirtyCallback(() => {
+    if (isSyncConfigured()) syncNow({ forcePush: true });
+  });
+
+  // Delayed non-blocking background pull after first render (~1.5s)
+  setTimeout(() => {
+    if (isSyncConfigured()) syncNow({ forcePush: false });
+  }, 1500);
+
+  registerSW();
+}
+
+boot();

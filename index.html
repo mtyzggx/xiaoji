@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#F7F5F0" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#141715" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="小记" />
+  <meta name="description" content="温柔、清晰、简约的个人 Local-First iOS 记账 PWA" />
+  <title>小记 · xiaoji</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon-180.png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./src/version.js"></script>
+  <script>
+    // Apply theme before first paint to prevent flash
+    (function () {
+      try {
+        var raw = localStorage.getItem('xiaoji.state.v1');
+        var pref = raw ? (JSON.parse(raw).settings || {}).theme : 'system';
+        var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var eff = pref === 'dark' ? 'dark' : pref === 'light' ? 'light' : (dark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', eff);
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <main id="app-main" class="app-shell"></main>
+  <nav id="tab-bar" class="tab-bar" aria-label="主导航"></nav>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

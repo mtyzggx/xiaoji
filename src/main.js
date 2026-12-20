@@ -18,13 +18,16 @@ function applyTheme(pref) {
   const effective = mode === 'system' ? (prefersDark ? 'dark' : 'light') : mode;
   document.documentElement.setAttribute('data-theme', effective);
 
-  // Dynamic theme-color meta for iOS Safari / standalone status bar
+  // Update single theme-color meta in place for iOS Safari / standalone status bar
   const bg = effective === 'dark' ? '#141715' : '#F7F5F0';
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.remove());
-  const meta = document.createElement('meta');
-  meta.name = 'theme-color';
-  meta.content = bg;
-  document.head.appendChild(meta);
+  let meta = document.getElementById('meta-theme-color') || document.querySelector('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.id = 'meta-theme-color';
+    meta.name = 'theme-color';
+    document.head.appendChild(meta);
+  }
+  meta.setAttribute('content', bg);
 }
 
 function renderNav() {

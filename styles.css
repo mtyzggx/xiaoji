@@ -1,5 +1,6 @@
 /* 小记 (xiaoji) — Gentle, Clear, Minimalist Design System */
 :root {
+  color-scheme: light;
   --bg: #F7F5F0;
   --surface: #FFFFFF;
   --surface-2: #F0EDE6;
@@ -28,6 +29,7 @@
 }
 
 html[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #141715;
   --surface: #1D221F;
   --surface-2: #252B27;
@@ -56,7 +58,14 @@ html[data-theme="dark"] {
   -webkit-tap-highlight-color: transparent;
 }
 
-html, body {
+html {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  overscroll-behavior-y: none;
+}
+
+body {
   margin: 0;
   padding: 0;
   min-height: 100dvh;
@@ -66,12 +75,14 @@ html, body {
   font-size: 15px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
+html.sheet-open,
 body.sheet-open {
   background-color: var(--bg);
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 button, input, select, textarea {
@@ -92,11 +103,12 @@ button {
   font-feature-settings: "tnum" 1;
 }
 
-/* App Shell */
+/* App Shell — unified background extending seamlessly through top safe area */
 .app-shell {
   max-width: 520px;
   margin: 0 auto;
   min-height: 100dvh;
+  background-color: var(--bg);
   padding: calc(var(--safe-t) + 14px) 16px calc(var(--safe-b) + 92px);
 }
 
@@ -682,8 +694,9 @@ button {
 /* Bottom Tab Bar */
 .tab-bar {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  margin: 0 auto;
   bottom: 0;
   width: 100%;
   max-width: 520px;
@@ -734,6 +747,8 @@ button {
   z-index: 100;
   opacity: 0;
   transition: opacity 0.2s ease;
+  overscroll-behavior: contain;
+  touch-action: none;
 }
 .sheet-overlay.show { opacity: 1; }
 .sheet-panel {
@@ -773,6 +788,8 @@ button {
   padding: 4px 16px 16px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   flex: 1;
 }
 
@@ -1168,6 +1185,8 @@ button {
   z-index: 200;
   opacity: 0;
   transition: opacity 0.18s ease;
+  overscroll-behavior: contain;
+  touch-action: none;
 }
 .modal-overlay.show { opacity: 1; }
 .modal-card {
@@ -1201,8 +1220,9 @@ button {
 .toast-host {
   position: fixed;
   top: calc(var(--safe-t) + 12px);
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  margin: 0 auto;
   z-index: 300;
   pointer-events: none;
   width: calc(100% - 32px);

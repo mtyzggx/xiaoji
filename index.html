@@ -3,8 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-  <meta name="theme-color" content="#F7F5F0" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#141715" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" id="meta-theme-color" content="#F7F5F0" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="小记" />
@@ -16,7 +15,7 @@
   <link rel="stylesheet" href="./styles.css" />
   <script src="./src/version.js"></script>
   <script>
-    // Apply theme before first paint to prevent flash
+    // Apply theme and matching theme-color before first paint to prevent flash or top seam
     (function () {
       try {
         var raw = localStorage.getItem('xiaoji.state.v1');
@@ -24,6 +23,8 @@
         var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
         var eff = pref === 'dark' ? 'dark' : pref === 'light' ? 'light' : (dark ? 'dark' : 'light');
         document.documentElement.setAttribute('data-theme', eff);
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', eff === 'dark' ? '#141715' : '#F7F5F0');
       } catch (e) {}
     })();
   </script>

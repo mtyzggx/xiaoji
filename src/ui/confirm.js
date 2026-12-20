@@ -9,11 +9,7 @@ let savedScrollY = 0;
 export function lockBodyScroll() {
   if (lockCount === 0) {
     savedScrollY = window.scrollY || 0;
-    document.body.style.position = 'fixed';
-    document.body.style.top = `-${savedScrollY}px`;
-    document.body.style.left = '0';
-    document.body.style.right = '0';
-    document.body.style.width = '100%';
+    document.documentElement.classList.add('sheet-open');
     document.body.classList.add('sheet-open');
   }
   lockCount++;
@@ -22,13 +18,12 @@ export function lockBodyScroll() {
 export function unlockBodyScroll() {
   lockCount = Math.max(0, lockCount - 1);
   if (lockCount === 0) {
+    document.documentElement.classList.remove('sheet-open');
     document.body.classList.remove('sheet-open');
-    document.body.style.position = '';
-    document.body.style.top = '';
-    document.body.style.left = '';
-    document.body.style.right = '';
-    document.body.style.width = '';
-    window.scrollTo(0, savedScrollY);
+    // Reset any micro scroll drift (e.g. after iOS virtual keyboard dismissal)
+    if (window.scrollY !== savedScrollY) {
+      window.scrollTo({ top: savedScrollY, left: 0, behavior: 'instant' });
+    }
   }
 }
 
@@ -41,6 +36,14 @@ export function escHtml(str) {
 }
 
 let toastTimer = null;
+let toastCleanupTimer = null;
+
+function cleanupToastHostIfEmpty() {
+  const host = document.getElementById('toast-host');
+  if (host && host.children.length === 0) {
+    host.remove();
+  }
+}
 
 /**
  * Show a gentle non-blocking toast.
@@ -56,6 +59,7 @@ export function showToast(message, opts = {}) {
     document.body.appendChild(host);
   }
   if (toastTimer) clearTimeout(toastTimer);
+  if (toastCleanupTimer) clearTimeout(toastCleanupTimer);
   host.innerHTML = '';
 
   const el = document.createElement('div');
@@ -70,7 +74,10 @@ export function showToast(message, opts = {}) {
     btn.addEventListener('click', () => {
       onAction();
       el.classList.remove('show');
-      setTimeout(() => el.remove(), 220);
+      setTimeout(() => {
+        el.remove();
+        cleanupToastHostIfEmpty();
+      }, 220);
     });
     el.appendChild(btn);
   }
@@ -78,7 +85,10 @@ export function showToast(message, opts = {}) {
   requestAnimationFrame(() => el.classList.add('show'));
   toastTimer = setTimeout(() => {
     el.classList.remove('show');
-    setTimeout(() => el.remove(), 250);
+    toastCleanupTimer = setTimeout(() => {
+      el.remove();
+      cleanupToastHostIfEmpty();
+    }, 250);
   }, duration);
 }
 
@@ -112,7 +122,13 @@ export function confirmDialog({
     document.body.appendChild(overlay);
     requestAnimationFrame(() => overlay.classList.add('show'));
 
+    let closed = false;
     const close = (val) => {
+      if (closed) return;
+      closed = true;
+      if (overlay.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
       overlay.classList.remove('show');
       setTimeout(() => {
         overlay.remove();
@@ -120,6 +136,14 @@ export function confirmDialog({
         resolve(val);
       }, 180);
     };
+
+    overlay.addEventListener(
+      'touchmove',
+      (e) => {
+        if (e.target === overlay) e.preventDefault();
+      },
+      { passive: false }
+    );
 
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay) close(false);
@@ -169,6 +193,9 @@ export function openSheet({ title = '', headerRight = '', className = '', onClos
   const close = () => {
     if (closed) return;
     closed = true;
+    if (overlay.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
     overlay.classList.remove('show');
     setTimeout(() => {
       overlay.remove();
@@ -176,6 +203,16 @@ export function openSheet({ title = '', headerRight = '', className = '', onClos
       if (onClose) onClose();
     }, 240);
   };
+
+  overlay.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!e.target.closest('.sheet-body')) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
 
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay) close();

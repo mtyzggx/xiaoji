@@ -203,6 +203,7 @@ export function openSyncSheet() {
     `;
 
     sheet.body.querySelector('[data-save-sync]').addEventListener('click', async () => {
+      if (sheet.overlay.contains(document.activeElement)) document.activeElement.blur();
       const owner = sheet.body.querySelector('[data-owner]').value.trim();
       const token = sheet.body.querySelector('[data-token]').value.trim();
       saveSyncConfig({ owner, token });
@@ -215,13 +216,14 @@ export function openSyncSheet() {
       showToast('正在同步...', { duration: 1800 });
       const res = await syncNow({ forcePush: false });
       showToast(res.ok ? '云端同步成功' : `同步失败：${getSyncStatus().message}`, { tone: res.ok ? 'ok' : 'error' });
-      render();
+      if (sheet.overlay.isConnected) render();
     });
 
     sheet.body.querySelector('[data-pull-now]').addEventListener('click', async () => {
+      if (sheet.overlay.contains(document.activeElement)) document.activeElement.blur();
       const res = await syncNow({ forcePush: false });
       showToast(res.ok ? '同步完成' : `同步失败：${getSyncStatus().message}`, { tone: res.ok ? 'ok' : 'error' });
-      render();
+      if (sheet.overlay.isConnected) render();
     });
   }
   render();

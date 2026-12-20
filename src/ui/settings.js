@@ -27,6 +27,7 @@ import {
   TRASH_RETENTION_DAYS,
 } from '../store.js';
 import { syncNow, getSyncStatus } from '../sync.js';
+import { PALETTES, DEFAULT_PALETTE } from '../themes.js';
 import { openSubView, confirmDialog, showToast, escHtml, buildBillSummaryHtml, isOverlayTransitioning } from './confirm.js';
 
 export function renderSettings(container, state, actions) {
@@ -36,6 +37,8 @@ export function renderSettings(container, state, actions) {
   const trashCount = getTrashBills().length;
   const activeRuleCount = (state.rules || []).filter((r) => !r.deletedAt && r.status === 'active').length;
   const theme = state.settings?.theme || 'system';
+  const activePalette = state.settings?.palette || DEFAULT_PALETTE;
+  const isDarkNow = document.documentElement.getAttribute('data-theme') === 'dark';
 
   container.innerHTML = `
     <div class="page-head">
@@ -50,6 +53,28 @@ export function renderSettings(container, state, actions) {
           <button type="button" class="seg-mini-btn ${theme === 'light' ? 'active' : ''}" data-theme="light">浅色</button>
           <button type="button" class="seg-mini-btn ${theme === 'dark' ? 'active' : ''}" data-theme="dark">深色</button>
           <button type="button" class="seg-mini-btn ${theme === 'system' ? 'active' : ''}" data-theme="system">系统</button>
+        </div>
+      </div>
+      <div class="menu-row static palette-row">
+        <div class="palette-row-head">
+          <span class="menu-ico" style="color:var(--accent)">${iconSvg('droplet', 18)}</span>
+          <span class="menu-label">主题配色</span>
+          <span class="menu-meta">${escHtml((PALETTES.find((p) => p.id === activePalette) || PALETTES[0]).name)}</span>
+        </div>
+        <div class="palette-grid" role="radiogroup" aria-label="选择主题配色">
+          ${PALETTES.map((p) => {
+            const active = p.id === activePalette;
+            const swBg = isDarkNow ? p.darkBg : p.lightBg;
+            const swAccent = isDarkNow ? p.darkAccent : p.lightAccent;
+            return `
+              <button type="button" class="palette-item ${active ? 'active' : ''}" data-palette="${p.id}" role="radio" aria-checked="${active ? 'true' : 'false'}" title="${escHtml(p.name)} · ${escHtml(p.desc)}">
+                <span class="palette-swatch" style="background:linear-gradient(135deg, ${swBg} 0% 42%, ${swAccent} 42% 100%)">
+                  ${active ? `<span class="palette-check">${iconSvg('check', 14)}</span>` : ''}
+                </span>
+                <span class="palette-name">${escHtml(p.name)}</span>
+              </button>
+            `;
+          }).join('')}
         </div>
       </div>
     </section>
@@ -123,6 +148,18 @@ export function renderSettings(container, state, actions) {
       actions.applyTheme(next);
       commit((s) => {
         s.settings.theme = next;
+        s.settings.updatedAt = Date.now();
+      }, { sync: false });
+    });
+  });
+
+  container.querySelectorAll('[data-palette]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const next = b.dataset.palette;
+      if ((getState().settings?.palette || DEFAULT_PALETTE) === next) return;
+      actions.applyTheme(undefined, next);
+      commit((s) => {
+        s.settings.palette = next;
         s.settings.updatedAt = Date.now();
       }, { sync: false });
     });
@@ -567,6 +604,7 @@ function openRuleEditor(existing, onDone) {
 // =========================
 function openCategoriesSheet() {
   let type = 'expense';
+  const expanded = new Set(); // Default: all collapsed, showing only L1 categories
   const sheet = openSubView({
     title: '分类管理',
     headerRight: `<button type="button" class="icon-btn" data-add-cat aria-label="新增一级分类">${iconSvg('plus', 20)}</button>`,
@@ -579,33 +617,71 @@ function openCategoriesSheet() {
   function render() {
     const state = getState();
     const tops = getTopCategories(state.categories, type, true);
+    const catBudgets = state.budgets?.categories || {};
+    const topsWithKids = tops
+      .map((top) => ({ top, kids: getChildCategories(state.categories, type, top.id, true) }))
+      .filter((item) => item.kids.length > 0);
+    const allExpanded = topsWithKids.length > 0 && topsWithKids.every((item) => expanded.has(item.top.id));
+
     sheet.body.innerHTML = `
       <div class="add-type-bar">
         <button type="button" class="seg-btn ${type === 'expense' ? 'active' : ''}" data-ct="expense">支出分类</button>
         <button type="button" class="seg-btn ${type === 'income' ? 'active' : ''}" data-ct="income">收入分类</button>
       </div>
+      <div class="cat-toolbar">
+        <span class="cat-toolbar-hint num">共 ${tops.length} 个一级分类</span>
+        ${
+          topsWithKids.length > 0
+            ? `<button type="button" class="cat-toggle-all" data-toggle-all>${allExpanded ? '全部收起' : '全部展开'}</button>`
+            : ''
+        }
+      </div>
       <div class="cat-mgr-list">
         ${tops
           .map((top) => {
             const kids = getChildCategories(state.categories, type, top.id, true);
+            const hasKids = kids.length > 0;
+            const isOpen = hasKids && expanded.has(top.id);
+            const hasBudget =
+              type === 'expense' &&
+              (Number(catBudgets[top.id]) > 0 || kids.some((k) => Number(catBudgets[k.id]) > 0));
+            const typeLabel = type === 'expense' ? '支出' : '收入';
+
             return `
               <div class="cat-mgr-group ${top.archived ? 'archived' : ''}">
                 <div class="cat-mgr-row">
-                  <span class="cat-dot sm" style="background:${top.color}1E;color:${top.color}">${iconSvg(top.icon, 16)}</span>
-                  <span class="cat-mgr-name">${escHtml(top.name)} ${top.archived ? '<span class="tag">已归档</span>' : ''}</span>
+                  ${
+                    hasKids
+                      ? `<button type="button" class="cat-mgr-toggle" data-toggle="${top.id}" aria-expanded="${isOpen ? 'true' : 'false'}">`
+                      : `<div class="cat-mgr-toggle cat-mgr-toggle-static">`
+                  }
+                    <span class="cat-dot sm" style="background:${top.color}1E;color:${top.color}">${iconSvg(top.icon, 16)}</span>
+                    <span class="cat-mgr-meta">
+                      <span class="cat-mgr-name">
+                        <span>${escHtml(top.name)}</span>
+                        ${top.archived ? '<span class="tag">已归档</span>' : ''}
+                        ${hasKids ? `<span class="kid-count num">${kids.length}</span>` : ''}
+                      </span>
+                      <span class="cat-mgr-sub">
+                        <span>${typeLabel}</span>
+                        ${hasBudget ? '<span class="tag">有预算</span>' : ''}
+                      </span>
+                    </span>
+                    ${hasKids ? iconSvg('chevronRight', 15, `cat-chev ${isOpen ? 'open' : ''}`) : ''}
+                  ${hasKids ? `</button>` : `</div>`}
                   <button type="button" class="icon-btn xs" data-add-sub="${top.id}" title="添加二级">${iconSvg('plus', 15)}</button>
                   <button type="button" class="icon-btn xs" data-edit-cat="${top.id}" title="编辑">${iconSvg('edit', 15)}</button>
                   <button type="button" class="icon-btn xs danger-text" data-del-cat="${top.id}" title="删除">${iconSvg('trash', 15)}</button>
                 </div>
                 ${
-                  kids.length
+                  isOpen
                     ? `<div class="cat-mgr-kids">
                         ${kids
                           .map(
                             (k) => `
                             <div class="cat-mgr-kid ${k.archived ? 'archived' : ''}">
                               <span class="kid-ico" style="color:${k.color}">${iconSvg(k.icon, 14)}</span>
-                              <span class="kid-name">${escHtml(k.name)}</span>
+                              <span class="kid-name">${escHtml(k.name)} ${k.archived ? '<span class="tag">已归档</span>' : ''} ${type === 'expense' && Number(catBudgets[k.id]) > 0 ? '<span class="tag">有预算</span>' : ''}</span>
                               <button type="button" class="icon-btn xs" data-edit-cat="${k.id}">${iconSvg('edit', 13)}</button>
                               <button type="button" class="icon-btn xs danger-text" data-del-cat="${k.id}">${iconSvg('trash', 13)}</button>
                             </div>`
@@ -627,13 +703,40 @@ function openCategoriesSheet() {
         render();
       })
     );
+    sheet.body.querySelector('[data-toggle-all]')?.addEventListener('click', () => {
+      if (allExpanded) {
+        topsWithKids.forEach((item) => expanded.delete(item.top.id));
+      } else {
+        topsWithKids.forEach((item) => expanded.add(item.top.id));
+      }
+      render();
+    });
+    sheet.body.querySelectorAll('[data-toggle]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const id = b.dataset.toggle;
+        if (expanded.has(id)) expanded.delete(id);
+        else expanded.add(id);
+        render();
+      })
+    );
     sheet.body.querySelectorAll('[data-add-sub]').forEach((b) =>
-      b.addEventListener('click', () => openCategoryEditor(type, null, b.dataset.addSub, render))
+      b.addEventListener('click', () => {
+        const parentId = b.dataset.addSub;
+        openCategoryEditor(type, null, parentId, () => {
+          expanded.add(parentId);
+          render();
+        });
+      })
     );
     sheet.body.querySelectorAll('[data-edit-cat]').forEach((b) =>
       b.addEventListener('click', () => {
         const cat = getState().categories[type].find((c) => c.id === b.dataset.editCat);
-        if (cat) openCategoryEditor(type, cat, cat.parentId, render);
+        if (cat) {
+          openCategoryEditor(type, cat, cat.parentId, () => {
+            if (cat.parentId) expanded.add(cat.parentId);
+            render();
+          });
+        }
       })
     );
     sheet.body.querySelectorAll('[data-del-cat]').forEach((b) =>
@@ -679,6 +782,7 @@ function openCategoriesSheet() {
           });
           showToast('已删除分类', { tone: 'ok' });
         }
+        if (cat.parentId) expanded.add(cat.parentId);
         render();
       })
     );

@@ -14,6 +14,7 @@ const APP_SHELL = [
   './icons/icon-512.png',
   './icons/apple-touch-icon-180.png',
   './src/version.js',
+  './src/themes.js',
   './src/main.js',
   './src/store.js',
   './src/money.js',

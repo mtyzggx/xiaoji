@@ -3,6 +3,7 @@
 import { loadState, getState, subscribe, setOnDirtyCallback, runRecurringCatchUp } from './store.js';
 import { syncNow, getSyncStatus, onSyncStatus, isSyncConfigured } from './sync.js';
 import { iconSvg } from './icons.js';
+import { getPalette } from './themes.js';
 import { renderHome } from './ui/home.js';
 import { renderBillsView } from './ui/bills.js';
 import { renderStats } from './ui/stats.js';
@@ -12,16 +13,21 @@ import { showToast, isOverlayOpen, isOverlayTransitioning, onBeforeOpaqueClose, 
 
 let currentTab = 'home';
 
-function applyTheme(pref) {
-  const mode = pref || getState().settings?.theme || 'system';
+function applyTheme(pref, palettePref) {
+  const settings = getState().settings || {};
+  const mode = pref || settings.theme || 'system';
+  const palette = getPalette(palettePref || settings.palette);
   const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   const effective = mode === 'system' ? (prefersDark ? 'dark' : 'light') : mode;
   if (document.documentElement.getAttribute('data-theme') !== effective) {
     document.documentElement.setAttribute('data-theme', effective);
   }
+  if (document.documentElement.getAttribute('data-palette') !== palette.id) {
+    document.documentElement.setAttribute('data-palette', palette.id);
+  }
 
   // Update single theme-color meta in place only when changed to avoid iOS status bar repaint
-  const bg = effective === 'dark' ? '#141715' : '#F7F5F0';
+  const bg = effective === 'dark' ? palette.darkBg : palette.lightBg;
   let meta = document.getElementById('meta-theme-color') || document.querySelector('meta[name="theme-color"]');
   if (!meta) {
     meta = document.createElement('meta');

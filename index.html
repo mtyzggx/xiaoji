@@ -15,16 +15,28 @@
   <link rel="stylesheet" href="./styles.css" />
   <script src="./src/version.js"></script>
   <script>
-    // Apply theme and matching theme-color before first paint to prevent flash or top seam
+    // Apply theme, palette and matching theme-color before first paint to prevent flash or top seam
     (function () {
       try {
+        var bgs = {
+          sage: { l: '#F7F5F0', d: '#141715' },
+          mist: { l: '#F3F5F7', d: '#13161A' },
+          oat: { l: '#F6F1EA', d: '#171411' },
+          celadon: { l: '#F1F5F3', d: '#121716' },
+          rose: { l: '#F7F2F2', d: '#181314' },
+          lotus: { l: '#F4F2F6', d: '#151319' },
+          stone: { l: '#F4F4F2', d: '#141515' }
+        };
         var raw = localStorage.getItem('xiaoji.state.v1');
-        var pref = raw ? (JSON.parse(raw).settings || {}).theme : 'system';
+        var st = raw ? (JSON.parse(raw).settings || {}) : {};
+        var pref = st.theme || 'system';
+        var pal = bgs[st.palette] ? st.palette : 'sage';
         var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
         var eff = pref === 'dark' ? 'dark' : pref === 'light' ? 'light' : (dark ? 'dark' : 'light');
         document.documentElement.setAttribute('data-theme', eff);
+        document.documentElement.setAttribute('data-palette', pal);
         var meta = document.getElementById('meta-theme-color');
-        if (meta) meta.setAttribute('content', eff === 'dark' ? '#141715' : '#F7F5F0');
+        if (meta) meta.setAttribute('content', eff === 'dark' ? bgs[pal].d : bgs[pal].l);
       } catch (e) {}
     })();
   </script>

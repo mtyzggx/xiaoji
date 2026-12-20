@@ -2,6 +2,7 @@
 // soft delete (30-day trash), change listeners, and debounced sync trigger.
 import { getDefaultCategories } from './categories.js';
 import { generateDueRecurringBills } from './recurring.js';
+import { DEFAULT_PALETTE, PALETTE_IDS } from './themes.js';
 
 export const SCHEMA_VERSION = 1;
 export const STORAGE_KEY = 'xiaoji.state.v1';
@@ -37,6 +38,7 @@ export function createInitialState() {
     },
     settings: {
       theme: 'system', // 'light' | 'dark' | 'system'
+      palette: DEFAULT_PALETTE,
       updatedAt: 0,
     },
     meta: {
@@ -71,6 +73,7 @@ function normalizeState(raw) {
     },
     settings: {
       theme: ['light', 'dark', 'system'].includes(raw.settings?.theme) ? raw.settings.theme : 'system',
+      palette: PALETTE_IDS.includes(raw.settings?.palette) ? raw.settings.palette : DEFAULT_PALETTE,
       updatedAt: Number(raw.settings?.updatedAt) || 0,
     },
     meta: {
@@ -409,8 +412,10 @@ export function restoreFullBackup(payload) {
 export function clearAllLocalData() {
   saveLocalSnapshot('pre-clear');
   const keepTheme = state.settings.theme;
+  const keepPalette = state.settings.palette || DEFAULT_PALETTE;
   state = createInitialState();
   state.settings.theme = keepTheme;
+  state.settings.palette = keepPalette;
   state.meta.dirty = false;
   persistLocal();
   emit();

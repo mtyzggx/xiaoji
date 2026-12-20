@@ -1140,7 +1140,7 @@ html[data-theme="dark"] .sheet-backdrop {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 8px 4px;
-  max-height: 210px;
+  max-height: 224px;
   overflow-y: auto;
   padding-bottom: 8px;
 }
@@ -1172,6 +1172,38 @@ html[data-theme="dark"] .sheet-backdrop {
   flex-shrink: 0;
 }
 .subcat-row::-webkit-scrollbar { display: none; }
+.subcat-inline-wrap {
+  grid-column: 1 / -1;
+  position: relative;
+  margin: 4px 2px 2px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.subcat-inline-wrap::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: var(--caret-left, 10%);
+  width: 10px;
+  height: 10px;
+  background: var(--surface-2);
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.subcat-inline {
+  padding: 7px 8px;
+}
+.subcat-inline .sub-chip {
+  background: var(--surface);
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+.subcat-inline .sub-chip.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
 .sub-chip {
   display: inline-flex;
   align-items: center;

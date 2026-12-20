@@ -82,39 +82,51 @@ export function openAddSheet(opts = {}) {
     const yesterday = offsetYMD(-1);
     const dayBefore = offsetYMD(-2);
 
-    const catGridHtml = tops
-      .map((c) => {
-        const active = c.id === selectedTopId;
-        return `
-          <button type="button" class="cat-pick ${active ? 'active' : ''}" data-top="${c.id}">
-            <span class="cat-pick-ico" style="${active ? `background:${c.color};color:#fff` : `background:${c.color}1E;color:${c.color}`}">
-              ${iconSvg(c.icon, 20)}
-            </span>
-            <span class="cat-pick-name">${escHtml(c.name)}</span>
-          </button>
-        `;
-      })
-      .join('');
-
-    const subRowHtml =
+    const CAT_COLS = 5;
+    const subRowHtml = (colIdx) =>
       children.length > 0
         ? `
-          <div class="subcat-row">
-            <button type="button" class="sub-chip ${selectedCatId === selectedTopId ? 'active' : ''}" data-sub="${selectedTopId}">
-              不细分
-            </button>
-            ${children
-              .map(
-                (ch) => `
-                <button type="button" class="sub-chip ${selectedCatId === ch.id ? 'active' : ''}" data-sub="${ch.id}">
-                  ${iconSvg(ch.icon, 14)}
-                  <span>${escHtml(ch.name)}</span>
-                </button>`
-              )
-              .join('')}
+          <div class="subcat-inline-wrap" style="--caret-left:${(colIdx + 0.5) * (100 / CAT_COLS)}%">
+            <div class="subcat-row subcat-inline">
+              <button type="button" class="sub-chip ${selectedCatId === selectedTopId ? 'active' : ''}" data-sub="${selectedTopId}">
+                不细分
+              </button>
+              ${children
+                .map(
+                  (ch) => `
+                  <button type="button" class="sub-chip ${selectedCatId === ch.id ? 'active' : ''}" data-sub="${ch.id}">
+                    ${iconSvg(ch.icon, 14)}
+                    <span>${escHtml(ch.name)}</span>
+                  </button>`
+                )
+                .join('')}
+            </div>
           </div>
         `
         : '';
+
+    let catGridHtml = '';
+    for (let i = 0; i < tops.length; i += CAT_COLS) {
+      const row = tops.slice(i, i + CAT_COLS);
+      let activeColInRow = -1;
+      catGridHtml += row
+        .map((c, idx) => {
+          const active = c.id === selectedTopId;
+          if (active) activeColInRow = idx;
+          return `
+            <button type="button" class="cat-pick ${active ? 'active' : ''}" data-top="${c.id}">
+              <span class="cat-pick-ico" style="${active ? `background:${c.color};color:#fff` : `background:${c.color}1E;color:${c.color}`}">
+                ${iconSvg(c.icon, 20)}
+              </span>
+              <span class="cat-pick-name">${escHtml(c.name)}</span>
+            </button>
+          `;
+        })
+        .join('');
+      if (activeColInRow !== -1 && children.length > 0) {
+        catGridHtml += subRowHtml(activeColInRow);
+      }
+    }
 
     sheet.body.innerHTML = `
       <div class="add-type-bar">
@@ -123,7 +135,6 @@ export function openAddSheet(opts = {}) {
       </div>
 
       <div class="add-cat-grid">${catGridHtml}</div>
-      ${subRowHtml}
 
       <div class="add-dock">
         <div class="add-amount-box">

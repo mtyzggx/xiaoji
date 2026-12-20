@@ -1,4 +1,4 @@
-// Settings view and management sub-views: Theme, Categories + 141-icon picker,
+// Settings view and management sub-views: Theme, Categories + icon picker,
 // Recurring Rules, Budgets, Cross-platform Import/Export, GitHub Sync,
 // 30-day Trash, Clear Data, Version + Check Update.
 import { iconSvg, ICON_GROUPS, searchIcons } from '../icons.js';
@@ -36,6 +36,9 @@ export function renderSettings(container, state, actions) {
   const syncSt = getSyncStatus();
   const trashCount = getTrashBills().length;
   const activeRuleCount = (state.rules || []).filter((r) => !r.deletedAt && r.status === 'active').length;
+  const topCatCount =
+    getTopCategories(state.categories, 'expense', true).length +
+    getTopCategories(state.categories, 'income', true).length;
   const theme = state.settings?.theme || 'system';
   const activePalette = state.settings?.palette || DEFAULT_PALETTE;
   const isDarkNow = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -83,7 +86,7 @@ export function renderSettings(container, state, actions) {
       <button type="button" class="menu-row" data-open="categories">
         <span class="menu-ico" style="color:var(--accent)">${iconSvg('grid', 18)}</span>
         <span class="menu-label">分类管理</span>
-        <span class="menu-meta">两级分类 · 141 图标</span>
+        <span class="menu-meta">${topCatCount} 个一级分类</span>
         ${iconSvg('chevronRight', 16, 'chev')}
       </button>
       <button type="button" class="menu-row" data-open="rules">
@@ -600,7 +603,7 @@ function openRuleEditor(existing, onDone) {
 }
 
 // =========================
-// 4. Two-level Categories + 141-icon picker
+// 4. Two-level Categories + icon picker
 // =========================
 function openCategoriesSheet() {
   let type = 'expense';
@@ -629,7 +632,7 @@ function openCategoriesSheet() {
         <button type="button" class="seg-btn ${type === 'income' ? 'active' : ''}" data-ct="income">收入分类</button>
       </div>
       <div class="cat-toolbar">
-        <span class="cat-toolbar-hint num">共 ${tops.length} 个一级分类</span>
+        <span class="cat-toolbar-hint num">${tops.length} 个一级分类</span>
         ${
           topsWithKids.length > 0
             ? `<button type="button" class="cat-toggle-all" data-toggle-all>${allExpanded ? '全部收起' : '全部展开'}</button>`

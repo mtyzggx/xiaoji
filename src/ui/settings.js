@@ -795,14 +795,45 @@ function openCategoryEditor(type, existing, parentId, onDone) {
   let color = existing?.color || CATEGORY_COLORS[0];
   let selGroup = '全部';
   let query = '';
-  const sheet = openSubView({ title: existing ? '编辑分类' : parentId ? '新建二级分类' : '新建一级分类' });
+  const sheet = openSubView({
+    title: existing ? '编辑分类' : parentId ? '新建二级分类' : '新建一级分类',
+    className: 'subview-cat-editor',
+  });
+
+  sheet.footer.innerHTML = '<button type="button" class="btn btn-primary" data-save>保存分类</button>';
+  sheet.footer.querySelector('[data-save]').addEventListener('click', () => {
+    const trimmed = name.trim();
+    if (!trimmed) return showToast('请输入分类名称', { tone: 'warn' });
+    const now = Date.now();
+    commit((s) => {
+      if (existing) {
+        const target = s.categories[type].find((c) => c.id === existing.id);
+        if (target) Object.assign(target, { name: trimmed, icon, color, archived: false, updatedAt: now });
+      } else {
+        s.categories[type].push({
+          id: uid(type === 'expense' ? 'exp' : 'inc'),
+          name: trimmed,
+          icon,
+          color,
+          parentId: parentId || null,
+          sort: 500,
+          archived: false,
+          updatedAt: now,
+          deletedAt: null,
+        });
+      }
+    });
+    if (onDone) onDone();
+    sheet.close();
+    showToast('分类已保存', { tone: 'ok' });
+  });
 
   function render() {
-    const prevBodyScroll = sheet.body.scrollTop || 0;
+    const prevIconScroll = sheet.body.querySelector('.cat-icon-scroll')?.scrollTop || 0;
     const prevGroupScroll = sheet.body.querySelector('.icon-groups')?.scrollLeft || 0;
     const icons = searchIcons(selGroup, query);
     sheet.body.innerHTML = `
-      <div class="form-stack cat-editor">
+      <div class="cat-editor">
         <div class="cat-editor-head">
           <div class="cat-preview">
             <span class="cat-dot lg" style="background:${color};color:#fff">${iconSvg(icon, 24)}</span>
@@ -823,24 +854,24 @@ function openCategoryEditor(type, existing, parentId, onDone) {
             ).join('')}
           </div>
         </div>
-        ${
-          icons.length === 0
-            ? '<div class="icon-empty">没有匹配的图标</div>'
-            : `<div class="icon-grid">
-                ${icons
-                  .map(
-                    (n) => `<button type="button" class="icon-pick ${n === icon ? 'active' : ''}" style="${n === icon ? `border-color:${color};color:${color}` : ''}" data-ico="${n}">${iconSvg(n, 20)}</button>`
-                  )
-                  .join('')}
-              </div>`
-        }
-        <div class="cat-editor-foot">
-          <button type="button" class="btn btn-primary" data-save>保存分类</button>
+        <div class="cat-icon-scroll">
+          ${
+            icons.length === 0
+              ? '<div class="icon-empty">没有匹配的图标</div>'
+              : `<div class="icon-grid">
+                  ${icons
+                    .map(
+                      (n) => `<button type="button" class="icon-pick ${n === icon ? 'active' : ''}" style="${n === icon ? `border-color:${color};color:${color}` : ''}" data-ico="${n}">${iconSvg(n, 20)}</button>`
+                    )
+                    .join('')}
+                </div>`
+          }
         </div>
       </div>
     `;
 
-    if (prevBodyScroll) sheet.body.scrollTop = prevBodyScroll;
+    const nextIconScroll = sheet.body.querySelector('.cat-icon-scroll');
+    if (nextIconScroll && prevIconScroll) nextIconScroll.scrollTop = prevIconScroll;
     const nextGroups = sheet.body.querySelector('.icon-groups');
     if (nextGroups && prevGroupScroll) nextGroups.scrollLeft = prevGroupScroll;
 
@@ -874,32 +905,6 @@ function openCategoryEditor(type, existing, parentId, onDone) {
         render();
       })
     );
-    sheet.body.querySelector('[data-save]').addEventListener('click', () => {
-      const trimmed = name.trim();
-      if (!trimmed) return showToast('请输入分类名称', { tone: 'warn' });
-      const now = Date.now();
-      commit((s) => {
-        if (existing) {
-          const target = s.categories[type].find((c) => c.id === existing.id);
-          if (target) Object.assign(target, { name: trimmed, icon, color, archived: false, updatedAt: now });
-        } else {
-          s.categories[type].push({
-            id: uid(type === 'expense' ? 'exp' : 'inc'),
-            name: trimmed,
-            icon,
-            color,
-            parentId: parentId || null,
-            sort: 500,
-            archived: false,
-            updatedAt: now,
-            deletedAt: null,
-          });
-        }
-      });
-      if (onDone) onDone();
-      sheet.close();
-      showToast('分类已保存', { tone: 'ok' });
-    });
   }
   render();
 }

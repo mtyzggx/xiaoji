@@ -36,9 +36,6 @@ export function renderSettings(container, state, actions) {
   const syncSt = getSyncStatus();
   const trashCount = getTrashBills().length;
   const activeRuleCount = (state.rules || []).filter((r) => !r.deletedAt && r.status === 'active').length;
-  const topCatCount =
-    getTopCategories(state.categories, 'expense', true).length +
-    getTopCategories(state.categories, 'income', true).length;
   const theme = state.settings?.theme || 'system';
   const activePalette = state.settings?.palette || DEFAULT_PALETTE;
   const isDarkNow = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -86,7 +83,6 @@ export function renderSettings(container, state, actions) {
       <button type="button" class="menu-row" data-open="categories">
         <span class="menu-ico" style="color:var(--accent)">${iconSvg('grid', 18)}</span>
         <span class="menu-label">分类管理</span>
-        <span class="menu-meta">${topCatCount} 个一级分类</span>
         ${iconSvg('chevronRight', 16, 'chev')}
       </button>
       <button type="button" class="menu-row" data-open="rules">
@@ -802,42 +798,49 @@ function openCategoryEditor(type, existing, parentId, onDone) {
   const sheet = openSubView({ title: existing ? '编辑分类' : parentId ? '新建二级分类' : '新建一级分类' });
 
   function render() {
-    const prevGridScroll = sheet.body.querySelector('.icon-grid')?.scrollTop || 0;
+    const prevBodyScroll = sheet.body.scrollTop || 0;
     const prevGroupScroll = sheet.body.querySelector('.icon-groups')?.scrollLeft || 0;
     const icons = searchIcons(selGroup, query);
     sheet.body.innerHTML = `
-      <div class="form-stack">
-        <div class="cat-preview">
-          <span class="cat-dot lg" style="background:${color};color:#fff">${iconSvg(icon, 24)}</span>
-          <input type="text" class="cat-name-input" placeholder="输入分类名称" value="${escHtml(name)}" maxlength="12" data-name />
+      <div class="form-stack cat-editor">
+        <div class="cat-editor-head">
+          <div class="cat-preview">
+            <span class="cat-dot lg" style="background:${color};color:#fff">${iconSvg(icon, 24)}</span>
+            <input type="text" class="cat-name-input" placeholder="输入分类名称" value="${escHtml(name)}" maxlength="12" data-name />
+          </div>
+          <div class="color-row">
+            ${CATEGORY_COLORS.map(
+              (c) => `<button type="button" class="color-dot ${c === color ? 'active' : ''}" style="background:${c}" data-color="${c}"></button>`
+            ).join('')}
+          </div>
+          <div class="icon-search-wrap">
+            ${iconSvg('search', 15)}
+            <input type="search" placeholder="搜索图标（如：咖啡、地铁、房租）" value="${escHtml(query)}" data-iq />
+          </div>
+          <div class="icon-groups">
+            ${ICON_GROUPS.map(
+              (g) => `<button type="button" class="chip sm ${g === selGroup ? 'active' : ''}" data-ig="${g}">${g}</button>`
+            ).join('')}
+          </div>
         </div>
-        <div class="color-row">
-          ${CATEGORY_COLORS.map(
-            (c) => `<button type="button" class="color-dot ${c === color ? 'active' : ''}" style="background:${c}" data-color="${c}"></button>`
-          ).join('')}
+        ${
+          icons.length === 0
+            ? '<div class="icon-empty">没有匹配的图标</div>'
+            : `<div class="icon-grid">
+                ${icons
+                  .map(
+                    (n) => `<button type="button" class="icon-pick ${n === icon ? 'active' : ''}" style="${n === icon ? `border-color:${color};color:${color}` : ''}" data-ico="${n}">${iconSvg(n, 20)}</button>`
+                  )
+                  .join('')}
+              </div>`
+        }
+        <div class="cat-editor-foot">
+          <button type="button" class="btn btn-primary" data-save>保存分类</button>
         </div>
-        <div class="icon-search-wrap">
-          ${iconSvg('search', 15)}
-          <input type="search" placeholder="搜索图标（如：咖啡、地铁、房租）" value="${escHtml(query)}" data-iq />
-        </div>
-        <div class="icon-groups">
-          ${ICON_GROUPS.map(
-            (g) => `<button type="button" class="chip sm ${g === selGroup ? 'active' : ''}" data-ig="${g}">${g}</button>`
-          ).join('')}
-        </div>
-        <div class="icon-grid">
-          ${icons
-            .map(
-              (n) => `<button type="button" class="icon-pick ${n === icon ? 'active' : ''}" style="${n === icon ? `border-color:${color};color:${color}` : ''}" data-ico="${n}">${iconSvg(n, 20)}</button>`
-            )
-            .join('')}
-        </div>
-        <button type="button" class="btn btn-primary" data-save>保存分类</button>
       </div>
     `;
 
-    const nextGrid = sheet.body.querySelector('.icon-grid');
-    if (nextGrid && prevGridScroll) nextGrid.scrollTop = prevGridScroll;
+    if (prevBodyScroll) sheet.body.scrollTop = prevBodyScroll;
     const nextGroups = sheet.body.querySelector('.icon-groups');
     if (nextGroups && prevGroupScroll) nextGroups.scrollLeft = prevGroupScroll;
 

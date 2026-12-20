@@ -8,7 +8,7 @@ import { renderBillsView } from './ui/bills.js';
 import { renderStats } from './ui/stats.js';
 import { renderSettings, openSyncSheet, openBudgetSheet, openRulesSheet } from './ui/settings.js';
 import { openAddSheet } from './ui/add-sheet.js';
-import { showToast } from './ui/confirm.js';
+import { showToast, isOverlayOpen, isOverlayTransitioning, onOverlayIdle } from './ui/confirm.js';
 
 let currentTab = 'home';
 
@@ -16,9 +16,11 @@ function applyTheme(pref) {
   const mode = pref || getState().settings?.theme || 'system';
   const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   const effective = mode === 'system' ? (prefersDark ? 'dark' : 'light') : mode;
-  document.documentElement.setAttribute('data-theme', effective);
+  if (document.documentElement.getAttribute('data-theme') !== effective) {
+    document.documentElement.setAttribute('data-theme', effective);
+  }
 
-  // Update single theme-color meta in place for iOS Safari / standalone status bar
+  // Update single theme-color meta in place only when changed to avoid iOS status bar repaint
   const bg = effective === 'dark' ? '#141715' : '#F7F5F0';
   let meta = document.getElementById('meta-theme-color') || document.querySelector('meta[name="theme-color"]');
   if (!meta) {
@@ -27,7 +29,9 @@ function applyTheme(pref) {
     meta.name = 'theme-color';
     document.head.appendChild(meta);
   }
-  meta.setAttribute('content', bg);
+  if (meta.getAttribute('content') !== bg) {
+    meta.setAttribute('content', bg);
+  }
 }
 
 function renderNav() {
@@ -142,9 +146,26 @@ function boot() {
     showToast(`已自动补记 ${generated.length} 笔到期定期账单`, { tone: 'ok' });
   }
 
-  subscribe(() => renderCurrentView());
+  let pendingViewRender = false;
+  const scheduleViewRender = () => {
+    if (isOverlayTransitioning() || (currentTab === 'settings' && isOverlayOpen())) {
+      pendingViewRender = true;
+      return;
+    }
+    pendingViewRender = false;
+    renderCurrentView();
+  };
+
+  onOverlayIdle(() => {
+    if (pendingViewRender) {
+      pendingViewRender = false;
+      renderCurrentView();
+    }
+  });
+
+  subscribe(scheduleViewRender);
   onSyncStatus(() => {
-    if (currentTab === 'home' || currentTab === 'settings') renderCurrentView();
+    if (currentTab === 'home' || currentTab === 'settings') scheduleViewRender();
   });
 
   // Wire debounced background push after local changes

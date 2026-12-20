@@ -3,28 +3,150 @@ import { iconSvg } from '../icons.js';
 import { formatCents } from '../money.js';
 import { resolveCategoryDisplay } from '../categories.js';
 
-let lockCount = 0;
+let activeOverlayCount = 0;
+let transitioningCount = 0;
 let savedScrollY = 0;
+const overlayIdleListeners = new Set();
+
+export function isOverlayOpen() {
+  return activeOverlayCount > 0;
+}
+
+export function isOverlayTransitioning() {
+  return transitioningCount > 0;
+}
+
+export function onOverlayIdle(fn) {
+  overlayIdleListeners.add(fn);
+  return () => overlayIdleListeners.delete(fn);
+}
+
+function notifyIdleIfReady() {
+  if (transitioningCount === 0 && activeOverlayCount === 0) {
+    for (const fn of overlayIdleListeners) {
+      try {
+        fn();
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+function beginOverlayTransition() {
+  transitioningCount++;
+}
+
+function endOverlayTransition() {
+  transitioningCount = Math.max(0, transitioningCount - 1);
+  notifyIdleIfReady();
+}
 
 export function lockBodyScroll() {
-  if (lockCount === 0) {
+  if (activeOverlayCount === 0) {
     savedScrollY = window.scrollY || 0;
-    document.documentElement.classList.add('sheet-open');
-    document.body.classList.add('sheet-open');
   }
-  lockCount++;
+  activeOverlayCount++;
 }
 
 export function unlockBodyScroll() {
-  lockCount = Math.max(0, lockCount - 1);
-  if (lockCount === 0) {
-    document.documentElement.classList.remove('sheet-open');
-    document.body.classList.remove('sheet-open');
+  activeOverlayCount = Math.max(0, activeOverlayCount - 1);
+  if (activeOverlayCount === 0) {
     // Reset any micro scroll drift (e.g. after iOS virtual keyboard dismissal)
+    // without toggling html/body overflow (which triggers WebKit layer rebuild & divider flicker)
     if (window.scrollY !== savedScrollY) {
       window.scrollTo({ top: savedScrollY, left: 0, behavior: 'instant' });
     }
+    notifyIdleIfReady();
   }
+}
+
+function findScrollableAncestor(target, boundary, axis) {
+  let el = target instanceof Element ? target : null;
+  while (el && el !== boundary) {
+    const st = window.getComputedStyle(el);
+    if (axis === 'y') {
+      const oy = st.overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) {
+        return el;
+      }
+    } else {
+      const ox = st.overflowX;
+      if ((ox === 'auto' || ox === 'scroll') && el.scrollWidth > el.clientWidth + 1) {
+        return el;
+      }
+    }
+    el = el.parentElement;
+  }
+  return null;
+}
+
+function attachScrollContainment(overlay, allowInnerScroll) {
+  let startX = 0;
+  let startY = 0;
+
+  overlay.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length === 1) {
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+      }
+    },
+    { passive: true }
+  );
+
+  overlay.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!allowInnerScroll) {
+        e.preventDefault();
+        return;
+      }
+      if (e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+
+      if (Math.abs(dx) > Math.abs(dy)) {
+        const scrollerX = findScrollableAncestor(e.target, overlay, 'x');
+        if (!scrollerX) e.preventDefault();
+        return;
+      }
+
+      const scrollerY = findScrollableAncestor(e.target, overlay, 'y');
+      if (!scrollerY) {
+        e.preventDefault();
+        return;
+      }
+      const atTop = scrollerY.scrollTop <= 0;
+      const atBottom = scrollerY.scrollTop + scrollerY.clientHeight >= scrollerY.scrollHeight - 1;
+      if ((dy > 0 && atTop) || (dy < 0 && atBottom)) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
+  overlay.addEventListener(
+    'wheel',
+    (e) => {
+      if (!allowInnerScroll) {
+        e.preventDefault();
+        return;
+      }
+      const scrollerY = findScrollableAncestor(e.target, overlay, 'y');
+      if (!scrollerY) {
+        e.preventDefault();
+        return;
+      }
+      const atTop = scrollerY.scrollTop <= 0;
+      const atBottom = scrollerY.scrollTop + scrollerY.clientHeight >= scrollerY.scrollHeight - 1;
+      if ((e.deltaY < 0 && atTop) || (e.deltaY > 0 && atBottom)) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
 }
 
 export function escHtml(str) {
@@ -82,6 +204,7 @@ export function showToast(message, opts = {}) {
     el.appendChild(btn);
   }
   host.appendChild(el);
+  void el.offsetHeight;
   requestAnimationFrame(() => el.classList.add('show'));
   toastTimer = setTimeout(() => {
     el.classList.remove('show');
@@ -106,9 +229,11 @@ export function confirmDialog({
 } = {}) {
   return new Promise((resolve) => {
     lockBodyScroll();
+    beginOverlayTransition();
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
     overlay.innerHTML = `
+      <div class="modal-backdrop" data-backdrop></div>
       <div class="modal-card" role="dialog" aria-modal="true">
         <div class="modal-title">${escHtml(title)}</div>
         ${message ? `<div class="modal-desc">${escHtml(message)}</div>` : ''}
@@ -120,34 +245,54 @@ export function confirmDialog({
       </div>
     `;
     document.body.appendChild(overlay);
-    requestAnimationFrame(() => overlay.classList.add('show'));
+    void overlay.offsetHeight;
+    requestAnimationFrame(() => {
+      if (!closed && overlay.isConnected) overlay.classList.add('show');
+    });
+    let openDone = false;
+    const markOpenDone = () => {
+      if (openDone) return;
+      openDone = true;
+      endOverlayTransition();
+    };
+    const openTimer = setTimeout(markOpenDone, 220);
 
+    const card = overlay.querySelector('.modal-card');
     let closed = false;
+    let cleaned = false;
+    const finish = (val) => {
+      if (cleaned) return;
+      cleaned = true;
+      overlay.remove();
+      unlockBodyScroll();
+      endOverlayTransition();
+      resolve(val);
+    };
+
     const close = (val) => {
       if (closed) return;
       closed = true;
+      clearTimeout(openTimer);
+      beginOverlayTransition();
+      markOpenDone();
       if (overlay.contains(document.activeElement)) {
         document.activeElement.blur();
       }
+      overlay.classList.add('closing');
       overlay.classList.remove('show');
-      setTimeout(() => {
-        overlay.remove();
-        unlockBodyScroll();
-        resolve(val);
-      }, 180);
+      const onEnd = (e) => {
+        if (e.target === card && e.propertyName === 'transform') {
+          card.removeEventListener('transitionend', onEnd);
+          finish(val);
+        }
+      };
+      card.addEventListener('transitionend', onEnd);
+      setTimeout(() => finish(val), 240);
     };
 
-    overlay.addEventListener(
-      'touchmove',
-      (e) => {
-        if (e.target === overlay) e.preventDefault();
-      },
-      { passive: false }
-    );
+    attachScrollContainment(overlay, false);
 
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) close(false);
-    });
+    overlay.querySelector('[data-backdrop]').addEventListener('click', () => close(false));
     overlay.querySelector('[data-act="cancel"]').addEventListener('click', () => close(false));
     overlay.querySelector('[data-act="ok"]').addEventListener('click', () => close(true));
   });
@@ -170,12 +315,14 @@ export function buildBillSummaryHtml(bill, categories) {
   `;
 }
 
-/** Open a bottom sheet container and return { overlay, body, close } */
+/** Open a bottom sheet container and return { overlay, panel, body, headerRightEl, close } */
 export function openSheet({ title = '', headerRight = '', className = '', onClose } = {}) {
   lockBodyScroll();
+  beginOverlayTransition();
   const overlay = document.createElement('div');
   overlay.className = `sheet-overlay ${className}`;
   overlay.innerHTML = `
+    <div class="sheet-backdrop" data-backdrop></div>
     <div class="sheet-panel" role="dialog" aria-modal="true">
       <div class="sheet-grabber"></div>
       <div class="sheet-header">
@@ -187,41 +334,59 @@ export function openSheet({ title = '', headerRight = '', className = '', onClos
     </div>
   `;
   document.body.appendChild(overlay);
-  requestAnimationFrame(() => overlay.classList.add('show'));
+  void overlay.offsetHeight;
+  requestAnimationFrame(() => {
+    if (!closed && overlay.isConnected) overlay.classList.add('show');
+  });
+  let openDone = false;
+  const markOpenDone = () => {
+    if (openDone) return;
+    openDone = true;
+    endOverlayTransition();
+  };
+  const openTimer = setTimeout(markOpenDone, 280);
 
+  const panel = overlay.querySelector('.sheet-panel');
   let closed = false;
+  let cleaned = false;
+  const finish = () => {
+    if (cleaned) return;
+    cleaned = true;
+    overlay.remove();
+    unlockBodyScroll();
+    endOverlayTransition();
+    if (onClose) onClose();
+  };
+
   const close = () => {
     if (closed) return;
     closed = true;
+    clearTimeout(openTimer);
+    beginOverlayTransition();
+    markOpenDone();
     if (overlay.contains(document.activeElement)) {
       document.activeElement.blur();
     }
+    overlay.classList.add('closing');
     overlay.classList.remove('show');
-    setTimeout(() => {
-      overlay.remove();
-      unlockBodyScroll();
-      if (onClose) onClose();
-    }, 240);
+    const onEnd = (e) => {
+      if (e.target === panel && e.propertyName === 'transform') {
+        panel.removeEventListener('transitionend', onEnd);
+        finish();
+      }
+    };
+    panel.addEventListener('transitionend', onEnd);
+    setTimeout(finish, 300);
   };
 
-  overlay.addEventListener(
-    'touchmove',
-    (e) => {
-      if (!e.target.closest('.sheet-body')) {
-        e.preventDefault();
-      }
-    },
-    { passive: false }
-  );
+  attachScrollContainment(overlay, true);
 
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) close();
-  });
+  overlay.querySelector('[data-backdrop]').addEventListener('click', close);
   overlay.querySelector('[data-close]').addEventListener('click', close);
 
   return {
     overlay,
-    panel: overlay.querySelector('.sheet-panel'),
+    panel,
     body: overlay.querySelector('.sheet-body'),
     headerRightEl: overlay.querySelector('.sheet-header-right'),
     close,

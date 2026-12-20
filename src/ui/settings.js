@@ -27,7 +27,7 @@ import {
   TRASH_RETENTION_DAYS,
 } from '../store.js';
 import { syncNow, getSyncStatus } from '../sync.js';
-import { openSheet, confirmDialog, showToast, escHtml, buildBillSummaryHtml } from './confirm.js';
+import { openSheet, confirmDialog, showToast, escHtml, buildBillSummaryHtml, isOverlayTransitioning } from './confirm.js';
 
 export function renderSettings(container, state, actions) {
   const version = self.XJ_VERSION || '1.0.0';
@@ -119,21 +119,26 @@ export function renderSettings(container, state, actions) {
   container.querySelectorAll('[data-theme]').forEach((b) => {
     b.addEventListener('click', () => {
       const next = b.dataset.theme;
+      if ((getState().settings?.theme || 'system') === next) return;
+      actions.applyTheme(next);
       commit((s) => {
         s.settings.theme = next;
         s.settings.updatedAt = Date.now();
       }, { sync: false });
-      actions.applyTheme(next);
     });
   });
 
-  container.querySelector('[data-open="categories"]').addEventListener('click', openCategoriesSheet);
-  container.querySelector('[data-open="rules"]').addEventListener('click', openRulesSheet);
-  container.querySelector('[data-open="budget"]').addEventListener('click', openBudgetSheet);
-  container.querySelector('[data-open="import"]').addEventListener('click', openImportSheet);
-  container.querySelector('[data-open="export"]').addEventListener('click', openExportSheet);
-  container.querySelector('[data-open="sync"]').addEventListener('click', openSyncSheet);
-  container.querySelector('[data-open="trash"]').addEventListener('click', openTrashSheet);
+  const guarded = (fn) => () => {
+    if (isOverlayTransitioning()) return;
+    fn();
+  };
+  container.querySelector('[data-open="categories"]').addEventListener('click', guarded(openCategoriesSheet));
+  container.querySelector('[data-open="rules"]').addEventListener('click', guarded(openRulesSheet));
+  container.querySelector('[data-open="budget"]').addEventListener('click', guarded(openBudgetSheet));
+  container.querySelector('[data-open="import"]').addEventListener('click', guarded(openImportSheet));
+  container.querySelector('[data-open="export"]').addEventListener('click', guarded(openExportSheet));
+  container.querySelector('[data-open="sync"]').addEventListener('click', guarded(openSyncSheet));
+  container.querySelector('[data-open="trash"]').addEventListener('click', guarded(openTrashSheet));
 
   container.querySelector('[data-clear-all]').addEventListener('click', async () => {
     const ok = await confirmDialog({
@@ -539,9 +544,9 @@ function openRuleEditor(existing, onDone) {
       }
     });
     const added = runRecurringCatchUp();
+    if (onDone) onDone();
     sheet.close();
     showToast(added.length ? `已保存，并自动补记 ${added.length} 笔到期账单` : '已保存定期账单', { tone: 'ok' });
-    if (onDone) onDone();
   });
 }
 
@@ -678,6 +683,8 @@ function openCategoryEditor(type, existing, parentId, onDone) {
   const sheet = openSheet({ title: existing ? '编辑分类' : parentId ? '新建二级分类' : '新建一级分类' });
 
   function render() {
+    const prevGridScroll = sheet.body.querySelector('.icon-grid')?.scrollTop || 0;
+    const prevGroupScroll = sheet.body.querySelector('.icon-groups')?.scrollLeft || 0;
     const icons = searchIcons(selGroup, query);
     sheet.body.innerHTML = `
       <div class="form-stack">
@@ -709,6 +716,11 @@ function openCategoryEditor(type, existing, parentId, onDone) {
         <button type="button" class="btn btn-primary" data-save>保存分类</button>
       </div>
     `;
+
+    const nextGrid = sheet.body.querySelector('.icon-grid');
+    if (nextGrid && prevGridScroll) nextGrid.scrollTop = prevGridScroll;
+    const nextGroups = sheet.body.querySelector('.icon-groups');
+    if (nextGroups && prevGroupScroll) nextGroups.scrollLeft = prevGroupScroll;
 
     sheet.body.querySelector('[data-name]').addEventListener('input', (e) => (name = e.target.value));
     sheet.body.querySelectorAll('[data-color]').forEach((b) =>
@@ -762,9 +774,9 @@ function openCategoryEditor(type, existing, parentId, onDone) {
           });
         }
       });
+      if (onDone) onDone();
       sheet.close();
       showToast('分类已保存', { tone: 'ok' });
-      if (onDone) onDone();
     });
   }
   render();

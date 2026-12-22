@@ -538,7 +538,7 @@ function openRuleEditor(existing, onDone) {
         </label>
         <label class="field">
           <span>金额 (¥)</span>
-          <input type="number" inputmode="decimal" placeholder="0.00" value="${existing ? escHtml(centsToPlainYuan(existing.amount)) : ''}" data-amt />
+          <input type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${existing ? escHtml(centsToPlainYuan(existing.amount)) : ''}" data-amt />
         </label>
       </div>
       <label class="field">
@@ -575,6 +575,19 @@ function openRuleEditor(existing, onDone) {
     sheet.body.querySelector('[data-cat]').innerHTML = catOptions(e.target.value);
   });
 
+  const amtEl = sheet.body.querySelector('[data-amt]');
+  let lastAmt = amtEl.value;
+  amtEl.addEventListener('input', () => {
+    let v = amtEl.value.replace(/[。．，,]/g, '.').replace(/[^\d.]/g, '');
+    if (/^\d*(\.\d{0,2})?$/.test(v)) lastAmt = v;
+    else v = lastAmt;
+    if (amtEl.value !== v) amtEl.value = v;
+  });
+  amtEl.addEventListener('blur', () => {
+    const c = parseToCents(amtEl.value);
+    if (c && c > 0) amtEl.value = centsToPlainYuan(c);
+  });
+
   sheet.body.querySelector('[data-save]').addEventListener('click', () => {
     const name = sheet.body.querySelector('[data-name]').value.trim();
     const type = sheet.body.querySelector('[data-type]').value;
@@ -586,7 +599,7 @@ function openRuleEditor(existing, onDone) {
     const note = sheet.body.querySelector('[data-note]').value.trim();
 
     if (!name) return showToast('请填写名称', { tone: 'warn' });
-    if (!cents || cents <= 0) return showToast('请填写有效金额', { tone: 'warn' });
+    if (cents === null || cents <= 0) return showToast('请填写有效金额', { tone: 'warn' });
 
     const now = Date.now();
     commit((s) => {

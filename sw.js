@@ -1,6 +1,6 @@
 // Service Worker for xiaoji — cache-first app shell, offline-ready,
 // relative paths for GitHub Pages subpath (/xiaoji/).
-// Version: 1.0.9
+// Version: 1.0.10
 importScripts('./src/version.js');
 
 const CACHE_NAME = `xiaoji-shell-v${self.XJ_VERSION || '1.0.0'}`;

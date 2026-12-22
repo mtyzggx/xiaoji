@@ -25,6 +25,28 @@ export function nowHM() {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+/** Format YYYY-MM-DD with Chinese weekday (e.g. "12月22日 周二" or "12月22日 周二 · 今天"). */
+export function formatDateWithWeekday(dateStr, { includeRelative = false } = {}) {
+  const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(dateStr || '');
+  const y = parseInt(m[1], 10);
+  const mo = parseInt(m[2], 10);
+  const d = parseInt(m[3], 10);
+  const dt = new Date(y, mo - 1, d, 12, 0, 0);
+  const wk = `周${['日', '一', '二', '三', '四', '五', '六'][dt.getDay()]}`;
+  const today = todayYMD();
+  const curYear = parseInt(today.slice(0, 4), 10);
+  const datePart = y === curYear ? `${mo}月${d}日` : `${y}年${mo}月${d}日`;
+  const base = `${datePart} ${wk}`;
+  if (!includeRelative) return base;
+  if (dateStr === today) return `${base} · 今天`;
+  const yDate = new Date();
+  yDate.setDate(yDate.getDate() - 1);
+  const yesterday = `${yDate.getFullYear()}-${String(yDate.getMonth() + 1).padStart(2, '0')}-${String(yDate.getDate()).padStart(2, '0')}`;
+  if (dateStr === yesterday) return `${base} · 昨天`;
+  return base;
+}
+
 export function createInitialState() {
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -165,10 +187,16 @@ export function sortBills(bills) {
 // === Bill operations ===
 export function addBill(data) {
   const now = Date.now();
+  const type = data.type === 'income' ? 'income' : 'expense';
+  const amount = Math.max(0, Math.round(Number(data.amount) || 0));
+  const reimb = type === 'expense'
+    ? Math.min(amount, Math.max(0, Math.round(Number(data.reimbursedAmount) || 0)))
+    : 0;
   const bill = {
     id: data.id || uid('b'),
-    type: data.type === 'income' ? 'income' : 'expense',
-    amount: Math.round(Number(data.amount) || 0),
+    type,
+    amount,
+    ...(reimb > 0 ? { reimbursedAmount: reimb } : {}),
     categoryId: data.categoryId,
     date: data.date || todayYMD(),
     time: data.time || nowHM(),
@@ -191,20 +219,28 @@ export function addBill(data) {
 export function addBillsBatch(billList) {
   if (!billList.length) return [];
   const now = Date.now();
-  const created = billList.map((data) => ({
-    id: data.id || uid('b'),
-    type: data.type === 'income' ? 'income' : 'expense',
-    amount: Math.round(Number(data.amount) || 0),
-    categoryId: data.categoryId,
-    date: data.date || todayYMD(),
-    time: data.time || '12:00',
-    note: String(data.note || '').trim(),
-    ...(data.importBatchId ? { importBatchId: data.importBatchId } : {}),
-    ...(data.fingerprint ? { fingerprint: data.fingerprint } : {}),
-    createdAt: now,
-    updatedAt: now,
-    deletedAt: null,
-  }));
+  const created = billList.map((data) => {
+    const type = data.type === 'income' ? 'income' : 'expense';
+    const amount = Math.max(0, Math.round(Number(data.amount) || 0));
+    const reimb = type === 'expense'
+      ? Math.min(amount, Math.max(0, Math.round(Number(data.reimbursedAmount) || 0)))
+      : 0;
+    return {
+      id: data.id || uid('b'),
+      type,
+      amount,
+      ...(reimb > 0 ? { reimbursedAmount: reimb } : {}),
+      categoryId: data.categoryId,
+      date: data.date || todayYMD(),
+      time: data.time || '12:00',
+      note: String(data.note || '').trim(),
+      ...(data.importBatchId ? { importBatchId: data.importBatchId } : {}),
+      ...(data.fingerprint ? { fingerprint: data.fingerprint } : {}),
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+  });
   commit((s) => {
     s.bills.push(...created);
     sortBills(s.bills);
@@ -218,7 +254,14 @@ export function updateBill(id, patch) {
     const b = s.bills.find((x) => x.id === id);
     if (!b) return;
     Object.assign(b, patch, { updatedAt: Date.now() });
-    if (patch.amount !== undefined) b.amount = Math.round(Number(patch.amount) || 0);
+    b.amount = Math.max(0, Math.round(Number(b.amount) || 0));
+    if (b.type !== 'expense') {
+      delete b.reimbursedAmount;
+    } else if (patch.reimbursedAmount !== undefined || b.reimbursedAmount !== undefined) {
+      const r = Math.min(b.amount, Math.max(0, Math.round(Number(b.reimbursedAmount) || 0)));
+      if (r > 0) b.reimbursedAmount = r;
+      else delete b.reimbursedAmount;
+    }
     sortBills(s.bills);
     updated = { ...b };
   });

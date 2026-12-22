@@ -1,5 +1,6 @@
 // Service Worker for xiaoji — cache-first app shell, offline-ready,
 // relative paths for GitHub Pages subpath (/xiaoji/).
+// Version: 1.0.9
 importScripts('./src/version.js');
 
 const CACHE_NAME = `xiaoji-shell-v${self.XJ_VERSION || '1.0.0'}`;
@@ -77,6 +78,9 @@ self.addEventListener('fetch', (event) => {
 
   // Only handle same-origin assets
   if (url.origin !== self.location.origin) return;
+
+  // Bypass cache for explicit network update probes and cache-busted reloads
+  if (req.cache === 'no-store' || url.searchParams.has('_u')) return;
 
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then((cached) => {

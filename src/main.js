@@ -7,7 +7,7 @@ import { getPalette } from './themes.js';
 import { renderHome } from './ui/home.js';
 import { renderBillsView } from './ui/bills.js';
 import { renderStats } from './ui/stats.js';
-import { renderSettings, openSyncSheet, openBudgetSheet, openRulesSheet } from './ui/settings.js';
+import { renderSettings, resetSettingsUi, openSyncSheet, openBudgetSheet, openRulesSheet } from './ui/settings.js';
 import { openAddSheet } from './ui/add-sheet.js';
 import { showToast, isOverlayOpen, isOverlayTransitioning, onBeforeOpaqueClose, onOverlayIdle } from './ui/confirm.js';
 
@@ -73,6 +73,7 @@ function renderNav() {
 
 function switchTab(tab) {
   currentTab = tab;
+  if (tab === 'settings') resetSettingsUi();
   const main = document.getElementById('app-main');
   if (main) main.scrollTop = 0;
   renderNav();
@@ -167,7 +168,7 @@ function boot() {
 
   let pendingViewRender = false;
   const scheduleViewRender = () => {
-    if (isOverlayTransitioning() || (currentTab === 'settings' && isOverlayOpen())) {
+    if (isOverlayTransitioning() || isOverlayOpen()) {
       pendingViewRender = true;
       return;
     }

@@ -1,6 +1,6 @@
 // Multi-format exporter: UTF-8 BOM CSV, Excel (.xlsx), platform templates
 // (钱迹 / 鲨鱼记账 / 一木记账), and full lossless JSON backup.
-import { centsToPlainYuan } from './money.js';
+import { centsToPlainYuan, getBillReimbursedCents, getBillNetCents } from './money.js';
 import { resolveCategoryDisplay } from './categories.js';
 import { ensureXLSX } from './importers.js';
 import { getExportablePayload } from './store.js';
@@ -45,16 +45,21 @@ export function filterBillsByRange(bills, fromDate, toDate) {
 export const EXPORT_TEMPLATES = {
   standard: {
     label: '通用标准 CSV（UTF-8 BOM）',
-    headers: ['日期', '时间', '收支类型', '一级分类', '二级分类', '金额', '备注'],
-    mapRow: (b, disp) => [
-      b.date,
-      b.time || '12:00',
-      b.type === 'income' ? '收入' : '支出',
-      disp.parentName,
-      disp.childName,
-      centsToPlainYuan(b.amount),
-      b.note || '',
-    ],
+    headers: ['日期', '时间', '收支类型', '一级分类', '二级分类', '金额', '报销抵扣', '净支出', '备注'],
+    mapRow: (b, disp) => {
+      const reimb = getBillReimbursedCents(b);
+      return [
+        b.date,
+        b.time || '12:00',
+        b.type === 'income' ? '收入' : '支出',
+        disp.parentName,
+        disp.childName,
+        centsToPlainYuan(b.amount),
+        b.type === 'expense' && reimb > 0 ? centsToPlainYuan(reimb) : '0.00',
+        centsToPlainYuan(getBillNetCents(b)),
+        b.note || '',
+      ];
+    },
   },
   qianji: {
     label: '钱迹兼容模板（CSV）',
@@ -112,6 +117,7 @@ export async function exportXLSX(bills, categories, suffix = 'all') {
     tpl.headers,
     ...bills.map((b) => {
       const disp = resolveCategoryDisplay(categories, b.categoryId);
+      const reimb = getBillReimbursedCents(b);
       return [
         b.date,
         b.time || '12:00',
@@ -119,12 +125,14 @@ export async function exportXLSX(bills, categories, suffix = 'all') {
         disp.parentName,
         disp.childName,
         Number(centsToPlainYuan(b.amount)),
+        b.type === 'expense' && reimb > 0 ? Number(centsToPlainYuan(reimb)) : 0,
+        Number(centsToPlainYuan(getBillNetCents(b))),
         b.note || '',
       ];
     }),
   ];
   const ws = XLSX.utils.aoa_to_sheet(data);
-  ws['!cols'] = [{ wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 28 }];
+  ws['!cols'] = [{ wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 28 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '小记明细');
   XLSX.writeFile(wb, `xiaoji-export-${suffix}.xlsx`);

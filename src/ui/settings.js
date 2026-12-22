@@ -28,7 +28,13 @@ import {
 } from '../store.js';
 import { syncNow, getSyncStatus } from '../sync.js';
 import { PALETTES, DEFAULT_PALETTE } from '../themes.js';
-import { openSubView, confirmDialog, showToast, escHtml, buildBillSummaryHtml, isOverlayTransitioning } from './confirm.js';
+import { openSubView, confirmDialog, showToast, escHtml, buildBillSummaryHtml, buildBillAmountHtml, isOverlayTransitioning } from './confirm.js';
+
+let paletteExpanded = false;
+
+export function resetSettingsUi() {
+  paletteExpanded = false;
+}
 
 export function renderSettings(container, state, actions) {
   const version = self.XJ_VERSION || '1.0.0';
@@ -38,7 +44,10 @@ export function renderSettings(container, state, actions) {
   const activeRuleCount = (state.rules || []).filter((r) => !r.deletedAt && r.status === 'active').length;
   const theme = state.settings?.theme || 'system';
   const activePalette = state.settings?.palette || DEFAULT_PALETTE;
+  const activePalObj = PALETTES.find((p) => p.id === activePalette) || PALETTES[0];
   const isDarkNow = document.documentElement.getAttribute('data-theme') === 'dark';
+  const curSwBg = isDarkNow ? activePalObj.darkBg : activePalObj.lightBg;
+  const curSwAccent = isDarkNow ? activePalObj.darkAccent : activePalObj.lightAccent;
 
   container.innerHTML = `
     <div class="page-head">
@@ -55,27 +64,33 @@ export function renderSettings(container, state, actions) {
           <button type="button" class="seg-mini-btn ${theme === 'system' ? 'active' : ''}" data-theme="system">系统</button>
         </div>
       </div>
-      <div class="menu-row static palette-row">
-        <div class="palette-row-head">
+      <div class="palette-wrap">
+        <button type="button" class="menu-row palette-toggle" data-toggle-palette aria-expanded="${paletteExpanded ? 'true' : 'false'}">
           <span class="menu-ico" style="color:var(--accent)">${iconSvg('droplet', 18)}</span>
           <span class="menu-label">主题配色</span>
-          <span class="menu-meta">${escHtml((PALETTES.find((p) => p.id === activePalette) || PALETTES[0]).name)}</span>
-        </div>
-        <div class="palette-grid" role="radiogroup" aria-label="选择主题配色">
-          ${PALETTES.map((p) => {
-            const active = p.id === activePalette;
-            const swBg = isDarkNow ? p.darkBg : p.lightBg;
-            const swAccent = isDarkNow ? p.darkAccent : p.lightAccent;
-            return `
-              <button type="button" class="palette-item ${active ? 'active' : ''}" data-palette="${p.id}" role="radio" aria-checked="${active ? 'true' : 'false'}" title="${escHtml(p.name)} · ${escHtml(p.desc)}">
-                <span class="palette-swatch" style="background:linear-gradient(135deg, ${swBg} 0% 42%, ${swAccent} 42% 100%)">
-                  ${active ? `<span class="palette-check">${iconSvg('check', 14)}</span>` : ''}
-                </span>
-                <span class="palette-name">${escHtml(p.name)}</span>
-              </button>
-            `;
-          }).join('')}
-        </div>
+          <span class="palette-dot-mini" style="background:linear-gradient(135deg, ${curSwBg} 0% 42%, ${curSwAccent} 42% 100%)"></span>
+          <span class="menu-meta">${escHtml(activePalObj.name)}</span>
+          ${iconSvg('chevronRight', 16, `chev palette-chev ${paletteExpanded ? 'open' : ''}`)}
+        </button>
+        ${
+          paletteExpanded
+            ? `<div class="palette-grid" role="radiogroup" aria-label="选择主题配色">
+                ${PALETTES.map((p) => {
+                  const active = p.id === activePalette;
+                  const swBg = isDarkNow ? p.darkBg : p.lightBg;
+                  const swAccent = isDarkNow ? p.darkAccent : p.lightAccent;
+                  return `
+                    <button type="button" class="palette-item ${active ? 'active' : ''}" data-palette="${p.id}" role="radio" aria-checked="${active ? 'true' : 'false'}" title="${escHtml(p.name)} · ${escHtml(p.desc)}">
+                      <span class="palette-swatch" style="background:linear-gradient(135deg, ${swBg} 0% 42%, ${swAccent} 42% 100%)">
+                        ${active ? `<span class="palette-check">${iconSvg('check', 14)}</span>` : ''}
+                      </span>
+                      <span class="palette-name">${escHtml(p.name)}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>`
+            : ''
+        }
       </div>
     </section>
 
@@ -150,6 +165,11 @@ export function renderSettings(container, state, actions) {
         s.settings.updatedAt = Date.now();
       }, { sync: false });
     });
+  });
+
+  container.querySelector('[data-toggle-palette]')?.addEventListener('click', () => {
+    paletteExpanded = !paletteExpanded;
+    renderSettings(container, getState(), actions);
   });
 
   container.querySelectorAll('[data-palette]').forEach((b) => {
@@ -1035,6 +1055,7 @@ function openImportSheet() {
         toAdd.map((i) => ({
           type: i.type,
           amount: i.amount,
+          ...(i.reimbursedAmount > 0 ? { reimbursedAmount: i.reimbursedAmount } : {}),
           categoryId: i.categoryId,
           date: i.date,
           time: i.time,
@@ -1152,7 +1173,7 @@ function openTrashSheet() {
                       <div class="bill-sum-name">${escHtml(disp.fullName)}</div>
                       <div class="bill-sum-meta">${escHtml(b.date)} · 剩余 ${leftDays} 天</div>
                     </div>
-                    <div class="bill-sum-amt num ${b.type}">${b.type === 'income' ? '+' : '-'}${formatCents(b.amount)}</div>
+                    ${buildBillAmountHtml(b)}
                   </div>
                   <div class="rule-actions">
                     <button type="button" class="btn btn-soft btn-xs" data-restore="${b.id}">恢复至账本</button>

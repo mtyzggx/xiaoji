@@ -1,11 +1,11 @@
 // Home / Overview view: monthly summary, budget health card, upcoming recurring bills, recent entries.
 import { iconSvg } from '../icons.js';
-import { formatCents } from '../money.js';
+import { formatCents, getBillNetCents, getBillReimbursedCents } from '../money.js';
 import { resolveCategoryDisplay } from '../categories.js';
 import { computeBudgetStatus, toMonthKey } from '../budget.js';
 import { computeNextOccurrence, monthlyEquivalentCents } from '../recurring.js';
-import { todayYMD } from '../store.js';
-import { escHtml } from './confirm.js';
+import { todayYMD, formatDateWithWeekday } from '../store.js';
+import { escHtml, buildBillAmountHtml } from './confirm.js';
 
 export function renderHome(container, state, syncStatus, actions) {
   const today = todayYMD();
@@ -13,7 +13,8 @@ export function renderHome(container, state, syncStatus, actions) {
   const monthNum = parseInt(monthKey.slice(5, 7), 10);
 
   const monthBills = state.bills.filter((b) => !b.deletedAt && (b.date || '').startsWith(monthKey));
-  const expense = monthBills.filter((b) => b.type === 'expense').reduce((s, b) => s + b.amount, 0);
+  const expense = monthBills.filter((b) => b.type === 'expense').reduce((s, b) => s + getBillNetCents(b), 0);
+  const reimbursed = monthBills.filter((b) => b.type === 'expense').reduce((s, b) => s + getBillReimbursedCents(b), 0);
   const income = monthBills.filter((b) => b.type === 'income').reduce((s, b) => s + b.amount, 0);
   const balance = income - expense;
 
@@ -78,6 +79,15 @@ export function renderHome(container, state, syncStatus, actions) {
           <span class="hero-stat-lbl">结余</span>
           <span class="hero-stat-val num">${formatCents(balance, { sign: balance > 0 })}</span>
         </div>
+        ${
+          reimbursed > 0
+            ? `<div class="hero-stat-sep"></div>
+               <div class="hero-stat">
+                 <span class="hero-stat-lbl">报销/抵扣</span>
+                 <span class="hero-stat-val num reimburse">${formatCents(reimbursed)}</span>
+               </div>`
+            : ''
+        }
       </div>
     </section>
 
@@ -162,9 +172,9 @@ export function renderHome(container, state, syncStatus, actions) {
                       <span class="cat-dot" style="background:${disp.color}1E;color:${disp.color}">${iconSvg(disp.icon, 18)}</span>
                       <div class="bill-info">
                         <div class="bill-title">${escHtml(disp.fullName)}</div>
-                        <div class="bill-sub">${escHtml(b.date.slice(5))} ${escHtml(b.time || '')}${b.note ? ' · ' + escHtml(b.note) : ''}</div>
+                        <div class="bill-sub num">${escHtml(formatDateWithWeekday(b.date))} ${escHtml(b.time || '')}${b.note ? ' · ' + escHtml(b.note) : ''}</div>
                       </div>
-                      <div class="bill-amt num ${b.type}">${b.type === 'income' ? '+' : '-'}${formatCents(b.amount)}</div>
+                      ${buildBillAmountHtml(b)}
                     </button>`;
                 })
                 .join('')}

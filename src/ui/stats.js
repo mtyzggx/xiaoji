@@ -1,7 +1,7 @@
 // Statistics view: Month/Year toggle, Expense/Income toggle, SVG Donut Chart,
 // L1 -> L2 expandable category ranking, and SVG trend bar chart.
 import { iconSvg } from '../icons.js';
-import { formatCents } from '../money.js';
+import { formatCents, getBillNetCents, getBillReimbursedCents } from '../money.js';
 import { resolveCategoryDisplay } from '../categories.js';
 import { todayYMD } from '../store.js';
 import { escHtml } from './confirm.js';
@@ -78,7 +78,11 @@ export function renderStats(container, state) {
   const bills = state.bills.filter(
     (b) => !b.deletedAt && b.type === statType && (b.date || '').startsWith(key)
   );
-  const total = bills.reduce((s, b) => s + b.amount, 0);
+  const valOf = (b) => (statType === 'expense' ? getBillNetCents(b) : b.amount);
+  const reimbOf = (b) => (statType === 'expense' ? getBillReimbursedCents(b) : 0);
+  const total = bills.reduce((s, b) => s + valOf(b), 0);
+  const totalReimb = bills.reduce((s, b) => s + reimbOf(b), 0);
+  const totalGross = bills.reduce((s, b) => s + (b.amount || 0), 0);
 
   // Aggregate by parent category, keeping child breakdown
   const parentMap = new Map();
@@ -92,31 +96,36 @@ export function renderStats(container, state) {
         color: disp.color,
         icon: disp.icon,
         amount: 0,
+        reimbursed: 0,
         count: 0,
         children: new Map(),
       });
     }
     const p = parentMap.get(pid);
-    p.amount += b.amount;
+    const v = valOf(b);
+    const r = reimbOf(b);
+    p.amount += v;
+    p.reimbursed += r;
     p.count += 1;
     if (disp.childId) {
       if (!p.children.has(disp.childId)) {
-        p.children.set(disp.childId, { id: disp.childId, name: disp.childName, icon: disp.icon, amount: 0, count: 0 });
+        p.children.set(disp.childId, { id: disp.childId, name: disp.childName, icon: disp.icon, amount: 0, reimbursed: 0, count: 0 });
       }
       const ch = p.children.get(disp.childId);
-      ch.amount += b.amount;
+      ch.amount += v;
+      ch.reimbursed += r;
       ch.count += 1;
     }
   }
 
-  const ranked = Array.from(parentMap.values()).sort((a, b) => b.amount - a.amount);
+  const ranked = Array.from(parentMap.values()).sort((a, b) => b.amount - a.amount || b.reimbursed - a.reimbursed);
 
   // Trend series
   const trendPoints = [];
   if (periodMode === 'year') {
     for (let m = 1; m <= 12; m++) {
       const mk = `${key}-${String(m).padStart(2, '0')}`;
-      const val = bills.filter((b) => b.date.startsWith(mk)).reduce((s, b) => s + b.amount, 0);
+      const val = bills.filter((b) => b.date.startsWith(mk)).reduce((s, b) => s + valOf(b), 0);
       trendPoints.push({ label: `${m}月`, value: val });
     }
   } else {
@@ -124,7 +133,7 @@ export function renderStats(container, state) {
     const days = new Date(y, m, 0).getDate();
     for (let d = 1; d <= days; d++) {
       const dk = `${key}-${String(d).padStart(2, '0')}`;
-      const val = bills.filter((b) => b.date === dk).reduce((s, b) => s + b.amount, 0);
+      const val = bills.filter((b) => b.date === dk).reduce((s, b) => s + valOf(b), 0);
       trendPoints.push({ label: `${d}`, value: val });
     }
   }
@@ -157,10 +166,15 @@ export function renderStats(container, state) {
       <div class="donut-wrap">
         ${buildDonutSvg(ranked, total)}
         <div class="donut-center">
-          <div class="donut-lbl">总${statType === 'expense' ? '支出' : '收入'}</div>
+          <div class="donut-lbl">${statType === 'expense' ? (totalReimb > 0 ? '净支出' : '总支出') : '总收入'}</div>
           <div class="donut-val num">${formatCents(total, { decimals: 'auto' })}</div>
         </div>
       </div>
+      ${
+        statType === 'expense' && totalReimb > 0
+          ? `<div class="donut-reimb-note num">已抵扣 <span class="reimburse">${formatCents(totalReimb, { decimals: 'auto' })}</span> · 原发生额 ${formatCents(totalGross, { decimals: 'auto' })}</div>`
+          : ''
+      }
     </section>
 
     <section class="card section-card">
@@ -182,7 +196,7 @@ export function renderStats(container, state) {
               ${ranked
                 .map((p) => {
                   const pct = total > 0 ? Math.round((p.amount / total) * 1000) / 10 : 0;
-                  const children = Array.from(p.children.values()).sort((a, b) => b.amount - a.amount);
+                  const children = Array.from(p.children.values()).sort((a, b) => b.amount - a.amount || b.reimbursed - a.reimbursed);
                   const expanded = expandedParents.has(p.id);
                   return `
                     <div class="rank-group">
@@ -190,7 +204,7 @@ export function renderStats(container, state) {
                         <span class="cat-dot" style="background:${p.color}1E;color:${p.color}">${iconSvg(p.icon, 17)}</span>
                         <div class="rank-body">
                           <div class="rank-top">
-                            <span class="rank-name">${escHtml(p.name)} ${children.length ? iconSvg(expanded ? 'chevronUp' : 'chevronDown', 13, 'inline-chev') : ''}</span>
+                            <span class="rank-name">${escHtml(p.name)} ${children.length ? iconSvg(expanded ? 'chevronUp' : 'chevronDown', 13, 'inline-chev') : ''} ${p.reimbursed > 0 ? `<span class="rank-reimb num reimburse">抵 ${formatCents(p.reimbursed, { decimals: 'auto' })}</span>` : ''}</span>
                             <span class="rank-amt num">${formatCents(p.amount)}</span>
                           </div>
                           <div class="rank-bar-row">
@@ -210,7 +224,7 @@ export function renderStats(container, state) {
                                   return `
                                     <div class="rank-child">
                                       <span class="muted-sm">${escHtml(ch.name)} · ${ch.count} 笔</span>
-                                      <span class="num muted-sm">${formatCents(ch.amount)} (${cpct}%)</span>
+                                      <span class="num muted-sm">${formatCents(ch.amount)}${p.amount > 0 ? ` (${cpct}%)` : ''}${ch.reimbursed > 0 ? ` · <span class="reimburse">抵${formatCents(ch.reimbursed, { decimals: 'auto' })}</span>` : ''}</span>
                                     </div>`;
                                 })
                                 .join('')}

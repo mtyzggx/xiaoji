@@ -1,6 +1,6 @@
 // Shared confirmation dialog, toast (with optional undo action), opaque full-screen sub-view, and bottom sheet.
 import { iconSvg } from '../icons.js';
-import { formatCents } from '../money.js';
+import { formatCents, getBillReimbursedCents, getBillNetCents } from '../money.js';
 import { resolveCategoryDisplay } from '../categories.js';
 
 let activeOverlayCount = 0;
@@ -307,35 +307,71 @@ export function confirmDialog({
   });
 }
 
+/** Build amount HTML block for bill rows (handles income, normal expense, partial & full reimbursement). */
+export function buildBillAmountHtml(bill) {
+  if (bill.type === 'income') {
+    return `<div class="bill-amt num income">+${formatCents(bill.amount)}</div>`;
+  }
+  const reimb = getBillReimbursedCents(bill);
+  if (reimb <= 0) {
+    return `<div class="bill-amt num expense">-${formatCents(bill.amount)}</div>`;
+  }
+  if (reimb >= bill.amount) {
+    return `
+      <div class="bill-amt-col">
+        <div class="bill-amt num reimburse">¥0.00</div>
+        <div class="bill-amt-sub num reimburse">抵扣 ${formatCents(reimb, { decimals: 'auto' })}</div>
+      </div>
+    `;
+  }
+  return `
+    <div class="bill-amt-col">
+      <div class="bill-amt num expense">-${formatCents(bill.amount - reimb)}</div>
+      <div class="bill-amt-sub num"><span class="reimburse">抵${formatCents(reimb, { decimals: 'auto' })}</span><span class="bill-gross-muted"> · 原${formatCents(bill.amount, { decimals: 'auto' })}</span></div>
+    </div>
+  `;
+}
+
 /** Build a clear summary block for a single bill deletion confirmation */
 export function buildBillSummaryHtml(bill, categories) {
   const disp = resolveCategoryDisplay(categories, bill.categoryId);
   const noteSnippet = bill.note ? bill.note.slice(0, 36) : '无备注';
-  const sign = bill.type === 'income' ? '+' : '-';
+  const isIncome = bill.type === 'income';
+  const reimb = getBillReimbursedCents(bill);
+  const net = getBillNetCents(bill);
+  const amtHtml = isIncome
+    ? `<div class="bill-sum-amt num income">+${formatCents(bill.amount)}</div>`
+    : reimb <= 0
+    ? `<div class="bill-sum-amt num expense">-${formatCents(bill.amount)}</div>`
+    : reimb >= bill.amount
+    ? `<div class="bill-amt-col"><div class="bill-sum-amt num reimburse">¥0.00</div><div class="bill-amt-sub num reimburse">抵扣 ${formatCents(reimb, { decimals: 'auto' })}</div></div>`
+    : `<div class="bill-amt-col"><div class="bill-sum-amt num expense">-${formatCents(net)}</div><div class="bill-amt-sub num reimburse">抵扣 ${formatCents(reimb, { decimals: 'auto' })}</div></div>`;
   return `
     <div class="bill-sum-row">
       <span class="cat-dot" style="background:${disp.color}22;color:${disp.color}">${iconSvg(disp.icon, 16)}</span>
       <div class="bill-sum-info">
         <div class="bill-sum-name">${escHtml(disp.fullName)}</div>
-        <div class="bill-sum-meta">${escHtml(bill.date)} ${escHtml(bill.time || '')} · ${escHtml(noteSnippet)}</div>
+        <div class="bill-sum-meta num">${escHtml(bill.date)} ${escHtml(bill.time || '')} · ${escHtml(noteSnippet)}</div>
       </div>
-      <div class="bill-sum-amt num ${bill.type}">${sign}${formatCents(bill.amount)}</div>
+      ${amtHtml}
     </div>
   `;
 }
 
 /** Open a pure-opaque full-screen sub-view that covers safe-area-inset-top seamlessly. */
-export function openSubView({ title = '', headerRight = '', className = '', onClose } = {}) {
+export function openSubView({ title = '', headerRight = '', className = '', closeIcon = 'chevronLeft', onClose } = {}) {
   registerOverlayOpen();
   beginOverlayTransition();
   const overlay = document.createElement('div');
   overlay.className = `subview ${className}`;
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
+  const closeLabel = closeIcon === 'x' ? '关闭' : '返回';
+  const closeSize = closeIcon === 'x' ? 20 : 22;
   overlay.innerHTML = `
     <div class="subview-frame">
       <header class="subview-header">
-        <button type="button" class="icon-btn" data-close aria-label="返回">${iconSvg('chevronLeft', 22)}</button>
+        <button type="button" class="icon-btn" data-close aria-label="${closeLabel}">${iconSvg(closeIcon, closeSize)}</button>
         <h2 class="subview-title">${escHtml(title)}</h2>
         <div class="subview-header-right">${headerRight}</div>
       </header>

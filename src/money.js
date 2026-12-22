@@ -100,3 +100,30 @@ export function hasOperator(expr) {
   const s = String(expr).trim();
   return /[+-]/.test(s.slice(1));
 }
+
+/** Return reimbursed/deducted integer cents for an expense bill (clamped to [0, amount]). */
+export function getBillReimbursedCents(bill) {
+  if (!bill || bill.type !== 'expense') return 0;
+  const gross = Math.max(0, Math.round(Number(bill.amount) || 0));
+  const raw = Math.round(Number(bill.reimbursedAmount) || 0);
+  if (raw <= 0) return 0;
+  return Math.min(gross, raw);
+}
+
+/** Return net out-of-pocket integer cents for a bill (expense minus reimbursement; full amount for income). */
+export function getBillNetCents(bill) {
+  if (!bill) return 0;
+  const gross = Math.max(0, Math.round(Number(bill.amount) || 0));
+  if (bill.type !== 'expense') return gross;
+  return Math.max(0, gross - getBillReimbursedCents(bill));
+}
+
+/** Return reimbursement state: 'none' | 'partial' | 'full'. */
+export function getBillReimburseState(bill) {
+  if (!bill || bill.type !== 'expense') return 'none';
+  const gross = Math.max(0, Math.round(Number(bill.amount) || 0));
+  const reimb = getBillReimbursedCents(bill);
+  if (reimb <= 0) return 'none';
+  if (gross > 0 && reimb >= gross) return 'full';
+  return 'partial';
+}

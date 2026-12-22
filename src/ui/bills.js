@@ -1,10 +1,10 @@
 // Bills list view (grouped by day, search + combined filters + swipe-to-delete with confirm)
 // and Calendar view (monthly heat intensity, day detail, quick backfill).
 import { iconSvg } from '../icons.js';
-import { formatCents, parseToCents } from '../money.js';
+import { formatCents, parseToCents, getBillNetCents, getBillReimbursedCents } from '../money.js';
 import { resolveCategoryDisplay, getTopCategories, getCategoryFamilyIds } from '../categories.js';
-import { softDeleteBill, restoreBill, todayYMD } from '../store.js';
-import { confirmDialog, buildBillSummaryHtml, showToast, escHtml } from './confirm.js';
+import { softDeleteBill, restoreBill, todayYMD, formatDateWithWeekday } from '../store.js';
+import { confirmDialog, buildBillSummaryHtml, buildBillAmountHtml, showToast, escHtml } from './confirm.js';
 
 let viewMode = 'list'; // 'list' | 'calendar'
 let calMonth = todayYMD().slice(0, 7);
@@ -12,7 +12,7 @@ let selectedCalDate = todayYMD();
 
 let filterState = {
   q: '',
-  type: 'all', // all | expense | income
+  type: 'all', // all | expense | income | reimbursed
   catId: '',
   fromDate: '',
   toDate: '',
@@ -20,18 +20,6 @@ let filterState = {
   maxYuan: '',
   showFilters: false,
 };
-
-function formatDayLabel(dateStr) {
-  const today = todayYMD();
-  const d = new Date(dateStr + 'T12:00:00');
-  const wk = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()];
-  if (dateStr === today) return `今天 · 星期${wk}`;
-  const y = new Date();
-  y.setDate(y.getDate() - 1);
-  const ymd = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`;
-  if (dateStr === ymd) return `昨天 · 星期${wk}`;
-  return `${dateStr.slice(5)} · 星期${wk}`;
-}
 
 function applyFilters(bills, categories) {
   const q = filterState.q.trim().toLowerCase();
@@ -54,12 +42,17 @@ function applyFilters(bills, categories) {
 
   return bills.filter((b) => {
     if (b.deletedAt) return false;
-    if (filterState.type !== 'all' && b.type !== filterState.type) return false;
+    if (filterState.type === 'reimbursed') {
+      if (b.type !== 'expense' || getBillReimbursedCents(b) <= 0) return false;
+    } else if (filterState.type !== 'all' && b.type !== filterState.type) {
+      return false;
+    }
     if (catSet && !catSet.has(b.categoryId)) return false;
     if (filterState.fromDate && b.date < filterState.fromDate) return false;
     if (filterState.toDate && b.date > filterState.toDate) return false;
-    if (minCents !== null && b.amount < minCents) return false;
-    if (maxCents !== null && b.amount > maxCents) return false;
+    const compareAmt = filterState.type === 'reimbursed' ? getBillReimbursedCents(b) : getBillNetCents(b);
+    if (minCents !== null && compareAmt < minCents) return false;
+    if (maxCents !== null && compareAmt > maxCents) return false;
     if (q) {
       const disp = resolveCategoryDisplay(categories, b.categoryId);
       const hay = `${disp.fullName} ${b.note || ''} ${b.date}`.toLowerCase();
@@ -96,7 +89,8 @@ export function renderBillsView(container, state, actions) {
 
 function renderList(container, headerHtml, state, actions) {
   const filtered = applyFilters(state.bills, state.categories);
-  const sumExp = filtered.filter((b) => b.type === 'expense').reduce((s, b) => s + b.amount, 0);
+  const sumExp = filtered.filter((b) => b.type === 'expense').reduce((s, b) => s + getBillNetCents(b), 0);
+  const sumReimb = filtered.filter((b) => b.type === 'expense').reduce((s, b) => s + getBillReimbursedCents(b), 0);
   const sumInc = filtered.filter((b) => b.type === 'income').reduce((s, b) => s + b.amount, 0);
 
   // Group by date
@@ -118,15 +112,17 @@ function renderList(container, headerHtml, state, actions) {
 
   const groupsHtml = Array.from(groups.entries())
     .map(([date, list]) => {
-      const dExp = list.filter((b) => b.type === 'expense').reduce((s, b) => s + b.amount, 0);
+      const dExp = list.filter((b) => b.type === 'expense').reduce((s, b) => s + getBillNetCents(b), 0);
+      const dReimb = list.filter((b) => b.type === 'expense').reduce((s, b) => s + getBillReimbursedCents(b), 0);
       const dInc = list.filter((b) => b.type === 'income').reduce((s, b) => s + b.amount, 0);
       return `
         <section class="card day-card">
           <div class="day-head">
-            <span class="day-label">${escHtml(formatDayLabel(date))}</span>
+            <span class="day-label num">${escHtml(formatDateWithWeekday(date, { includeRelative: true }))}</span>
             <span class="day-sum num">
               ${dInc > 0 ? `<span class="income">+${formatCents(dInc, { decimals: 'auto' })}</span>` : ''}
               ${dExp > 0 ? `<span>-${formatCents(dExp, { decimals: 'auto' })}</span>` : ''}
+              ${dReimb > 0 ? `<span class="reimburse">抵${formatCents(dReimb, { decimals: 'auto' })}</span>` : ''}
               <button type="button" class="day-add-btn" data-backfill="${date}" title="补记该天">${iconSvg('plus', 14)}</button>
             </span>
           </div>
@@ -141,9 +137,9 @@ function renderList(container, headerHtml, state, actions) {
                       <span class="cat-dot" style="background:${disp.color}1E;color:${disp.color}">${iconSvg(disp.icon, 18)}</span>
                       <div class="bill-info">
                         <div class="bill-title">${escHtml(disp.fullName)}</div>
-                        <div class="bill-sub">${escHtml(b.time || '')}${b.note ? ' · ' + escHtml(b.note) : ''}</div>
+                        <div class="bill-sub num">${escHtml(b.time || '')}${b.note ? ' · ' + escHtml(b.note) : ''}</div>
                       </div>
-                      <div class="bill-amt num ${b.type}">${b.type === 'income' ? '+' : '-'}${formatCents(b.amount)}</div>
+                      ${buildBillAmountHtml(b)}
                     </button>
                   </div>
                 `;
@@ -175,6 +171,7 @@ function renderList(container, headerHtml, state, actions) {
           <button type="button" class="chip ${filterState.type === 'all' ? 'active' : ''}" data-ftype="all">全部</button>
           <button type="button" class="chip ${filterState.type === 'expense' ? 'active' : ''}" data-ftype="expense">支出</button>
           <button type="button" class="chip ${filterState.type === 'income' ? 'active' : ''}" data-ftype="income">收入</button>
+          <button type="button" class="chip ${filterState.type === 'reimbursed' ? 'active' : ''}" data-ftype="reimbursed">报销/抵扣</button>
           <button type="button" class="link-btn ml-auto" data-clear-filter>重置</button>
         </div>
         <div class="filter-grid">
@@ -213,7 +210,7 @@ function renderList(container, headerHtml, state, actions) {
 
     <div class="summary-strip">
       <span>共 <b class="num">${filtered.length}</b> 笔</span>
-      <span class="num">支 <b>${formatCents(sumExp)}</b> · 收 <b class="income">${formatCents(sumInc)}</b></span>
+      <span class="num">支 <b>${formatCents(sumExp)}</b>${sumReimb > 0 ? ` · <span class="reimburse">抵 <b>${formatCents(sumReimb)}</b></span>` : ''} · 收 <b class="income">${formatCents(sumInc)}</b></span>
     </div>
 
     ${
@@ -358,13 +355,17 @@ function renderCalendar(container, headerHtml, state, actions) {
   const today = todayYMD();
 
   const dailyExp = new Map();
+  const dailyReimb = new Map();
   const dailyInc = new Map();
   let maxExp = 0;
   for (const b of state.bills) {
     if (b.deletedAt || !b.date.startsWith(calMonth)) continue;
     if (b.type === 'expense') {
-      const v = (dailyExp.get(b.date) || 0) + b.amount;
+      const net = getBillNetCents(b);
+      const reimb = getBillReimbursedCents(b);
+      const v = (dailyExp.get(b.date) || 0) + net;
       dailyExp.set(b.date, v);
+      if (reimb > 0) dailyReimb.set(b.date, (dailyReimb.get(b.date) || 0) + reimb);
       if (v > maxExp) maxExp = v;
     } else {
       dailyInc.set(b.date, (dailyInc.get(b.date) || 0) + b.amount);
@@ -376,18 +377,20 @@ function renderCalendar(container, headerHtml, state, actions) {
   for (let d = 1; d <= daysCount; d++) {
     const ymd = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     const eAmt = dailyExp.get(ymd) || 0;
+    const rAmt = dailyReimb.get(ymd) || 0;
     const iAmt = dailyInc.get(ymd) || 0;
     const level = eAmt <= 0 ? 0 : maxExp === 0 ? 1 : Math.min(4, Math.ceil((eAmt / maxExp) * 4));
     cells += `
       <button type="button" class="cal-cell lvl-${level} ${ymd === selectedCalDate ? 'selected' : ''} ${ymd === today ? 'today' : ''}" data-cal-day="${ymd}">
         <span class="cal-day num">${d}</span>
-        ${eAmt > 0 ? `<span class="cal-amt num">-${formatCents(eAmt, { symbol: false, decimals: eAmt >= 10000 ? 0 : 'auto', comma: false })}</span>` : iAmt > 0 ? `<span class="cal-amt num inc">+${formatCents(iAmt, { symbol: false, decimals: 0, comma: false })}</span>` : `<span class="cal-amt">&nbsp;</span>`}
+        ${eAmt > 0 ? `<span class="cal-amt num">-${formatCents(eAmt, { symbol: false, decimals: eAmt >= 10000 ? 0 : 'auto', comma: false })}</span>` : iAmt > 0 ? `<span class="cal-amt num inc">+${formatCents(iAmt, { symbol: false, decimals: 0, comma: false })}</span>` : rAmt > 0 ? `<span class="cal-amt num reimb">抵${formatCents(rAmt, { symbol: false, decimals: rAmt >= 10000 ? 0 : 'auto', comma: false })}</span>` : `<span class="cal-amt">&nbsp;</span>`}
       </button>
     `;
   }
 
   const dayBills = state.bills.filter((b) => !b.deletedAt && b.date === selectedCalDate);
-  const dExp = dayBills.filter((b) => b.type === 'expense').reduce((s, b) => s + b.amount, 0);
+  const dExp = dayBills.filter((b) => b.type === 'expense').reduce((s, b) => s + getBillNetCents(b), 0);
+  const dReimb = dayBills.filter((b) => b.type === 'expense').reduce((s, b) => s + getBillReimbursedCents(b), 0);
   const dInc = dayBills.filter((b) => b.type === 'income').reduce((s, b) => s + b.amount, 0);
 
   container.innerHTML = `
@@ -406,7 +409,7 @@ function renderCalendar(container, headerHtml, state, actions) {
 
     <section class="card section-card">
       <div class="card-head">
-        <span class="card-title num">${escHtml(selectedCalDate)} <span class="muted-sm">支 ${formatCents(dExp)} · 收 ${formatCents(dInc)}</span></span>
+        <span class="card-title num">${escHtml(formatDateWithWeekday(selectedCalDate))} <span class="muted-sm">支 ${formatCents(dExp)}${dReimb > 0 ? ` · <span class="reimburse">抵 ${formatCents(dReimb)}</span>` : ''} · 收 ${formatCents(dInc)}</span></span>
         <button type="button" class="btn btn-soft btn-xs" data-backfill="${selectedCalDate}">${iconSvg('plus', 13)} 补记该天</button>
       </div>
       ${
@@ -420,9 +423,9 @@ function renderCalendar(container, headerHtml, state, actions) {
                       <span class="cat-dot" style="background:${disp.color}1E;color:${disp.color}">${iconSvg(disp.icon, 18)}</span>
                       <div class="bill-info">
                         <div class="bill-title">${escHtml(disp.fullName)}</div>
-                        <div class="bill-sub">${escHtml(b.time || '')}${b.note ? ' · ' + escHtml(b.note) : ''}</div>
+                        <div class="bill-sub num">${escHtml(b.time || '')}${b.note ? ' · ' + escHtml(b.note) : ''}</div>
                       </div>
-                      <div class="bill-amt num ${b.type}">${b.type === 'income' ? '+' : '-'}${formatCents(b.amount)}</div>
+                      ${buildBillAmountHtml(b)}
                     </button>`;
                 })
                 .join('')}

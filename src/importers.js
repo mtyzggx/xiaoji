@@ -256,6 +256,7 @@ function parseTableRows(rows, categories, existingFingerprints) {
   const iDate = colIdx('交易时间', '交易创建时间', '日期时间', '日期', '时间');
   const iType = colIdx('收/支', '收支类型', '类型', '交易类型', '收支');
   const iAmt = colIdx('金额元', '金额', '实付金额', '金额(元)');
+  const iReimb = colIdx('报销抵扣', '报销金额', '医保抵扣', '抵扣金额');
   const iCat = colIdx('一级分类', '交易分类', '分类', '类别', '主类别');
   const iSubCat = colIdx('二级分类', '子分类', '子类别');
   const iPeer = colIdx('交易对方', '对方', '商户', '商家');
@@ -306,6 +307,11 @@ function parseTableRows(rows, categories, existingFingerprints) {
     }
 
     const amount = Math.abs(parsedCents);
+    let reimbursedAmount = 0;
+    if (type === 'expense' && iReimb >= 0) {
+      const rCents = parseToCents(get(iReimb));
+      if (rCents && rCents > 0) reimbursedAmount = Math.min(amount, rCents);
+    }
     const rawCat = [get(iCat), get(iSubCat)].filter(Boolean).join(' / ');
     const peer = get(iPeer);
     const goods = get(iGoods);
@@ -329,6 +335,7 @@ function parseTableRows(rows, categories, existingFingerprints) {
       time,
       type,
       amount,
+      ...(reimbursedAmount > 0 ? { reimbursedAmount } : {}),
       categoryId,
       rawCat,
       note,

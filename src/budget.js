@@ -1,5 +1,6 @@
 // Monthly budget calculation: total budget + per-category (L1 aggregates L2).
 import { getCategoryFamilyIds, resolveCategoryDisplay } from './categories.js';
+import { getBillNetCents } from './money.js';
 
 /** Get YYYY-MM string from Date or YYYY-MM-DD */
 export function toMonthKey(dateOrStr) {
@@ -27,7 +28,7 @@ export function computeBudgetStatus(bills, categories, budgets, monthKey, todayS
   const monthExpenseBills = (bills || []).filter(
     (b) => !b.deletedAt && b.type === 'expense' && (b.date || '').startsWith(monthKey)
   );
-  const totalSpent = monthExpenseBills.reduce((s, b) => s + (b.amount || 0), 0);
+  const totalSpent = monthExpenseBills.reduce((s, b) => s + getBillNetCents(b), 0);
   const totalLimit = Math.round(Number(budgets?.monthlyTotal) || 0);
   const daysLeft = remainingDaysInMonth(monthKey, todayStr);
   const totalRemaining = totalLimit - totalSpent;
@@ -47,7 +48,7 @@ export function computeBudgetStatus(bills, categories, budgets, monthKey, todayS
       : getCategoryFamilyIds(categories, 'expense', cat.id);
     const spent = monthExpenseBills
       .filter((b) => familyIds.has(b.categoryId))
-      .reduce((s, b) => s + (b.amount || 0), 0);
+      .reduce((s, b) => s + getBillNetCents(b), 0);
     const disp = resolveCategoryDisplay(categories, catId);
     catItems.push({
       categoryId: catId,
@@ -87,7 +88,7 @@ export function computeBudgetStatus(bills, categories, budgets, monthKey, todayS
  * Returns array of concise alert objects { label, overAmount }.
  */
 export function checkOverspendAfterSave(bill, bills, categories, budgets, todayStr) {
-  if (!bill || bill.type !== 'expense') return [];
+  if (!bill || bill.type !== 'expense' || getBillNetCents(bill) <= 0) return [];
   const monthKey = (bill.date || todayStr).slice(0, 7);
   const status = computeBudgetStatus(bills, categories, budgets, monthKey, todayStr);
   const alerts = [];
